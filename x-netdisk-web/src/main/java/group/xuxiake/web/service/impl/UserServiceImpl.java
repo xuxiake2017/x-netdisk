@@ -339,13 +339,9 @@ public class UserServiceImpl implements UserService {
 				//进行登陆
 				currentUser.login(token);
 
-			} catch (UnknownAccountException uae) {//未知用户名
-				result.setCode(NetdiskErrMsgConstant.LOGIN_ACCOUNT_ERR);
-				result.setMsg(NetdiskErrMsgConstant.getErrMessage(NetdiskErrMsgConstant.LOGIN_ACCOUNT_ERR));
-				return result;
-			} catch (IncorrectCredentialsException ice) {//密码错误
-				result.setCode(NetdiskErrMsgConstant.LOGIN_PASSSWORD_ERR);
-				result.setMsg(NetdiskErrMsgConstant.getErrMessage(NetdiskErrMsgConstant.LOGIN_PASSSWORD_ERR));
+			} catch (UnknownAccountException | IncorrectCredentialsException e) {
+				// 不区分账号不存在和密码错误，避免泄露账号是否已注册。
+				result.setCode(NetdiskErrMsgConstant.LOGIN_FAILED);
 				return result;
 			} catch (UserRepeatLoginException e) {
 				result.setCode(NetdiskErrMsgConstant.LOGIN_USER_REPEAT_LOGIN_ERR);
