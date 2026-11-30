@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 @MapperScan("group.xuxiake.common.mapper")
 @EnableTransactionManagement(proxyTargetClass = true)
 @EnableScheduling
-@EnableAsync
+@EnableAsync(proxyTargetClass = true)
 @SpringBootApplication
 public class XNetdiskWebApplication {
 

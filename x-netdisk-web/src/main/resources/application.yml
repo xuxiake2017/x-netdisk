@@ -74,6 +74,11 @@ spring:
     serialization:
       write-dates-as-timestamps: true
     time-zone: GMT+8
+# 项目使用 Shiro Filter/Realm 进行认证，未使用 @RequiresRoles 等注解。
+# 关闭 Shiro 的独立代理创建器，避免与 Spring 事务代理重复包装。
+shiro:
+  annotations:
+    enabled: false
 mybatis:
   mapper-locations: classpath:mapper/**/*.xml  #注意：一定要对应mapper映射xml文件的所在路径
   type-aliases-package: group.xuxiake.common.entity  # 注意：对应实体类的路径
