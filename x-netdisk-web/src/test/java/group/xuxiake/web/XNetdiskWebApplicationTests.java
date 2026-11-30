@@ -80,6 +80,27 @@ import static org.mockito.Mockito.when;
 class XNetdiskWebApplicationTests {
 
     @Test
+    void shouldRejectAvatarUploadWhenTransactionAdviceIsMissing() {
+        UserServiceImpl service = new UserServiceImpl();
+        User principal = new User();
+        principal.setId(10);
+        Subject subject = mock(Subject.class);
+        when(subject.getPrincipal()).thenReturn(principal);
+        MockMultipartFile avatar = new MockMultipartFile(
+                "file", "avatar.png", "image/png", new byte[]{1, 2, 3});
+
+        ThreadContext.bind(subject);
+        try {
+            Result result = service.uploadAvatar(avatar);
+
+            assertEquals(NetdiskErrMsgConstant.REQUEST_ERROR, result.getCode());
+            assertEquals("头像上传服务暂不可用", result.getMsg());
+        } finally {
+            ThreadContext.unbindSubject();
+        }
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void shouldReturnUtf8TextPreviewWithoutBom() throws Exception {
         FileServiceImpl service = new FileServiceImpl();

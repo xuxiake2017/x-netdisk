@@ -41,6 +41,7 @@ import org.crazycake.shiro.RedisSessionDAO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.NoTransactionException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -87,6 +88,8 @@ public class UserServiceImpl implements UserService {
 	private RedisSessionDAO redisSessionDAO;
 	@Resource
 	private StorageDeleteTaskMapper storageDeleteTaskMapper;
+	@Resource
+	private StorageRollbackCleanupService storageRollbackCleanupService;
 	@Override
 	public User findByName(String userName) {
 		User user = new User();
@@ -229,6 +232,12 @@ public class UserServiceImpl implements UserService {
 			result.setCode(NetdiskErrMsgConstant.UN_AUTHENTICATED);
 			return result;
 		}
+		if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+			log.error("头像上传事务未生效，已拒绝本次上传: userId={}", principal.getId());
+			result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
+			result.setMsg("头像上传服务暂不可用");
+			return result;
+		}
 		String avatarExtension = inspectAvatar(file);
 		if (avatarExtension == null) {
 			result.setCode(NetdiskErrMsgConstant.USER_AVATAR_INVALID);
@@ -261,15 +270,19 @@ public class UserServiceImpl implements UserService {
 			result.setData(avatarUrl);
 			return result;
 		} catch (Exception e) {
-			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+			log.error("头像修改失败: userId={}", principal.getId(), e);
+			try {
+				TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+			} catch (NoTransactionException transactionError) {
+				log.error("头像修改失败后无法标记事务回滚: userId={}", principal.getId(), transactionError);
+			}
 			if (uploadedPath != null) {
 				try {
-					fastDFSClientWrapper.deleteFile(uploadedPath);
+					storageRollbackCleanupService.deleteOrQueue(uploadedPath);
 				} catch (RuntimeException deleteError) {
-					log.error("清理上传失败的头像异常: {}", uploadedPath, deleteError);
+					log.error("清理上传失败的头像异常且无法加入重试队列: {}", uploadedPath, deleteError);
 				}
 			}
-			log.error("头像修改失败", e);
 			result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
 			result.setMsg("头像修改失败");
 		}
@@ -731,6 +744,10 @@ public class UserServiceImpl implements UserService {
 	}
 
 	private void deleteOldAvatarAfterCommit(final String storagePath) {
+		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+			log.warn("旧头像删除回调未注册，将由存储删除任务重试: {}", storagePath);
+			return;
+		}
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 			@Override
 			public void afterCommit() {
