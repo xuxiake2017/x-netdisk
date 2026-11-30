@@ -2,7 +2,6 @@ package group.xuxiake.web.shiro;
 
 import group.xuxiake.common.entity.User;
 import group.xuxiake.common.mapper.UserMapper;
-import group.xuxiake.web.service.UserService;
 import org.apache.shiro.authc.*;
 import org.apache.shiro.authz.AuthorizationInfo;
 import org.apache.shiro.realm.AuthorizingRealm;
@@ -12,8 +11,6 @@ import javax.annotation.Resource;
 
 public class UserRealm extends AuthorizingRealm {
 
-	@Resource
-	private UserService userService;
 	@Resource
 	private UserMapper userMapper;
 
@@ -45,13 +42,18 @@ public class UserRealm extends AuthorizingRealm {
 		}
 
 		//这里做登陆信息验证。。。
-		User user = null;
+		User query = new User();
+		User user;
 		if (loginInfo.contains("@")) {
-			user = userService.findByEmail(loginInfo);
+			query.setEmail(loginInfo);
+			user = userMapper.findByLoginInfo(query);
 		} else {
-			user = userService.findByName(loginInfo);
+			query.setUsername(loginInfo);
+			user = userMapper.findByLoginInfo(query);
 			if (user == null) {
-				user = userService.findByPhone(loginInfo);
+				query.setUsername(null);
+				query.setPhone(loginInfo);
+				user = userMapper.findByLoginInfo(query);
 			}
 		}
 		if (user == null) {
