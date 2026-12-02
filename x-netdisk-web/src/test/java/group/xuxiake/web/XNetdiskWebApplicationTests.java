@@ -82,6 +82,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -266,6 +267,71 @@ class XNetdiskWebApplicationTests {
         } finally {
             ThreadContext.unbindSubject();
         }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldBatchDeleteDistinctOwnedFilesAndUpdateCapacityOnce() {
+        FileServiceImpl service = new FileServiceImpl();
+        UserFileMapper userFileMapper = mock(UserFileMapper.class);
+        UserMapper userMapper = mock(UserMapper.class);
+        FileRecycleMapper fileRecycleMapper = mock(FileRecycleMapper.class);
+        AppConfiguration appConfiguration = new AppConfiguration();
+        CustomConfiguration customConfiguration = new CustomConfiguration();
+        customConfiguration.setRecycleDelayTime(3600000L);
+        appConfiguration.setCustomConfiguration(customConfiguration);
+        ReflectionTestUtils.setField(service, "userFileMapper", userFileMapper);
+        ReflectionTestUtils.setField(service, "userMapper", userMapper);
+        ReflectionTestUtils.setField(service, "fileRecycleMapper", fileRecycleMapper);
+        ReflectionTestUtils.setField(service, "appConfiguration", appConfiguration);
+
+        User user = new User();
+        user.setId(7);
+        UserFile first = normalFile(11, 7, "first-key");
+        UserFile second = normalFile(12, 7, "second-key");
+        when(userMapper.selectByPrimaryKeyForUpdate(7)).thenReturn(user);
+        when(userFileMapper.findOwnedFileByKeyForUpdate("first-key", 7)).thenReturn(first);
+        when(userFileMapper.findOwnedFileByKeyForUpdate("second-key", 7)).thenReturn(second);
+        when(userFileMapper.deleteFile(anyString())).thenReturn(1);
+        when(userFileMapper.countNormalFilesWithoutOrigin(7)).thenReturn(0);
+        when(userFileMapper.sumNormalFileSizeByUserId(7)).thenReturn(0L);
+        when(userMapper.updateByPrimaryKeySelective(user)).thenReturn(1);
+        final int[] recycleId = {100};
+        when(fileRecycleMapper.insertSelective(any(FileRecycle.class))).thenAnswer(invocation -> {
+            FileRecycle recycle = invocation.getArgument(0);
+            recycle.setRecycleId(recycleId[0]++);
+            return 1;
+        });
+
+        User principal = new User();
+        principal.setId(7);
+        Subject subject = mock(Subject.class);
+        when(subject.getPrincipal()).thenReturn(principal);
+        ThreadContext.bind(subject);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            Result result = service.batchDeleteFiles(Arrays.asList(
+                    "first-key", "second-key", "first-key"));
+
+            assertEquals(NetdiskErrMsgConstant.REQUEST_SUCCESS, result.getCode());
+            assertEquals(2, ((Map<String, Object>) result.getData()).get("deletedCount"));
+            verify(userFileMapper).deleteFile("first-key");
+            verify(userFileMapper).deleteFile("second-key");
+            verify(fileRecycleMapper, times(2)).insertSelective(any(FileRecycle.class));
+            verify(userMapper).updateByPrimaryKeySelective(user);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+            ThreadContext.unbindSubject();
+        }
+    }
+
+    private UserFile normalFile(int id, int userId, String key) {
+        UserFile userFile = new UserFile();
+        userFile.setId(id);
+        userFile.setUserId(userId);
+        userFile.setKey(key);
+        userFile.setIsDir(NetdiskConstant.FILE_IS_NOT_DIR);
+        return userFile;
     }
 
     @Test

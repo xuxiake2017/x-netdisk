@@ -2,10 +2,12 @@ package group.xuxiake.web.controller;
 
 import group.xuxiake.common.entity.Result;
 import group.xuxiake.common.entity.UserFile;
+import group.xuxiake.common.entity.param.BatchDeleteFileParam;
 import group.xuxiake.web.service.FileService;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -45,6 +47,15 @@ public class FileController {
 	@ResponseBody
 	public Result deleteFile(String fileKey) {
 		return fileService.deleteFile(fileKey);
+	}
+
+	/**
+	 * 批量删除文件，整批操作在同一事务中完成。
+	 */
+	@RequestMapping(value="/batchDeleteFiles", method = RequestMethod.POST)
+	@ResponseBody
+	public Result batchDeleteFiles(@RequestBody BatchDeleteFileParam param) {
+		return fileService.batchDeleteFiles(param == null ? null : param.getFileKeys());
 	}
 
 	/*

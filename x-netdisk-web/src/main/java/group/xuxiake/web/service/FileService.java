@@ -5,6 +5,8 @@ import group.xuxiake.common.entity.UserFile;
 import group.xuxiake.common.entity.param.FileUploadParamByMD5;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
+
 public interface FileService {
 
 	/**
@@ -59,6 +61,11 @@ public interface FileService {
 	 * @return
 	 */
 	Result deleteFile(String fileKey);
+
+	/**
+	 * 批量删除文件，任一文件失败时整批回滚。
+	 */
+	Result batchDeleteFiles(List<String> fileKeys);
 
 	/**
 	 * 移动文件

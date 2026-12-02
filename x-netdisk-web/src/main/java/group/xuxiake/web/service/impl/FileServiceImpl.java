@@ -49,6 +49,7 @@ import java.util.*;
 @Slf4j
 @Service("fileService")
 public class FileServiceImpl implements FileService {
+	private static final int MAX_BATCH_DELETE_SIZE = 100;
 
 	@Resource
 	private UserService userService;
@@ -703,14 +704,9 @@ public class FileServiceImpl implements FileService {
 	@Transactional
 	@Override
 	public Result deleteFile(String fileKey) {
-
-		Result result = new Result();
 		if (StringUtils.isAnyEmpty(fileKey)) {
-			result.setCode(NetdiskErrMsgConstant.PARAM_IS_NULL);
-			result.setMsg(NetdiskErrMsgConstant.getErrMessage(NetdiskErrMsgConstant.PARAM_IS_NULL));
-			return result;
+			return paramError();
 		}
-
 		User userThreadContext = (User) SecurityUtils.getSubject().getPrincipal();
 		if (userThreadContext == null) {
 			return forbidden();
@@ -720,26 +716,73 @@ public class FileServiceImpl implements FileService {
 		if (user == null || userFile == null) {
 			return forbidden();
 		}
-		/** 	fileStatus
-		 0 正常
-		 1 主动删除
-		 2 因删除文件夹被动删除*/
+		return deleteLockedFiles(user, Collections.singletonList(userFile));
+	}
 
-		// 先标记当前节点为主动删除，deleteDir 只会把子节点置为被动删除
-		Integer tag1 = userFileMapper.deleteFile(fileKey);
-		if (tag1 == null || tag1 != 1) {
-			log.warn("删除文件未更新根节点: userId={}, fileId={}, fileKey={}, affectedRows={}",
-					user.getId(), userFile.getId(), fileKey, tag1);
-			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-			result.setCode(NetdiskErrMsgConstant.DELETE_FILE_FAILED);
+	@Transactional
+	@Override
+	public Result batchDeleteFiles(List<String> fileKeys) {
+		if (fileKeys != null && fileKeys.size() > MAX_BATCH_DELETE_SIZE) {
+			Result result = new Result();
+			result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
+			result.setMsg("单次最多删除" + MAX_BATCH_DELETE_SIZE + "个文件");
 			return result;
 		}
-
-		if (userFile.getIsDir() == NetdiskConstant.FILE_IS_DIR) {
-			// 根节点已经是主动删除，只将仍为正常状态的子节点置为被动删除。
-			userFileMapper.deleteDir(userFile.getId());
+		List<String> normalizedKeys = normalizeBatchDeleteKeys(fileKeys);
+		if (normalizedKeys == null) {
+			return paramError();
 		}
-		// 以剩余正常文件为准重新计算容量，历史 used_memory 有偏差时也不阻塞删除。
+
+		User principal = (User) SecurityUtils.getSubject().getPrincipal();
+		if (principal == null) {
+			return forbidden();
+		}
+		User user = userMapper.selectByPrimaryKeyForUpdate(principal.getId());
+		if (user == null) {
+			return forbidden();
+		}
+		List<UserFile> userFiles = new ArrayList<>(normalizedKeys.size());
+		for (String fileKey : normalizedKeys) {
+			UserFile userFile = userFileMapper.findOwnedFileByKeyForUpdate(fileKey, principal.getId());
+			if (userFile == null) {
+				return forbidden();
+			}
+			userFiles.add(userFile);
+		}
+		Result result = deleteLockedFiles(user, userFiles);
+		if (Objects.equals(result.getCode(), NetdiskErrMsgConstant.REQUEST_SUCCESS)) {
+			result.setData(Collections.singletonMap("deletedCount", userFiles.size()));
+		}
+		return result;
+	}
+
+	private List<String> normalizeBatchDeleteKeys(List<String> fileKeys) {
+		if (fileKeys == null || fileKeys.isEmpty()) {
+			return null;
+		}
+		Set<String> normalizedKeys = new LinkedHashSet<>();
+		for (String fileKey : fileKeys) {
+			String normalizedKey = StringUtils.trimToNull(fileKey);
+			if (normalizedKey == null) {
+				return null;
+			}
+			normalizedKeys.add(normalizedKey);
+		}
+		return new ArrayList<>(normalizedKeys);
+	}
+
+	private Result deleteLockedFiles(User user, List<UserFile> userFiles) {
+		List<FileRecycle> recycles = new ArrayList<>(userFiles.size());
+		for (UserFile userFile : userFiles) {
+			FileRecycle recycle = deleteLockedFile(user, userFile);
+			if (recycle == null) {
+				TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+				return deleteFailed();
+			}
+			recycles.add(recycle);
+		}
+
+		// 以剩余正常文件为准统一校准容量，避免批量删除时重复汇总。
 		int brokenFiles = userFileMapper.countNormalFilesWithoutOrigin(user.getId());
 		if (brokenFiles == 0) {
 			user.setUsedMemory(currentUsedMemory(user.getId()));
@@ -749,6 +792,28 @@ public class FileServiceImpl implements FileService {
 		}
 		if (userMapper.updateByPrimaryKeySelective(user) != 1) {
 			throw new IllegalStateException("删除文件后更新用户容量失败");
+		}
+		registerRecycleCleanupTasks(recycles);
+		return new Result();
+	}
+
+	private FileRecycle deleteLockedFile(User user, UserFile userFile) {
+		/** 	fileStatus
+		 0 正常
+		 1 主动删除
+		 2 因删除文件夹被动删除*/
+
+		// 先标记当前节点为主动删除，deleteDir 只会把子节点置为被动删除
+		Integer tag1 = userFileMapper.deleteFile(userFile.getKey());
+		if (tag1 == null || tag1 != 1) {
+			log.warn("删除文件未更新根节点: userId={}, fileId={}, fileKey={}, affectedRows={}",
+					user.getId(), userFile.getId(), userFile.getKey(), tag1);
+			return null;
+		}
+
+		if (userFile.getIsDir() == NetdiskConstant.FILE_IS_DIR) {
+			// 根节点已经是主动删除，只将仍为正常状态的子节点置为被动删除。
+			userFileMapper.deleteDir(userFile.getId());
 		}
 
 		FileRecycle recycle = new FileRecycle();
@@ -763,30 +828,40 @@ public class FileServiceImpl implements FileService {
 		recycle.setOverTime(overTime);
 		recycle.setRecycleStatus(NetdiskConstant.RECYCLE_STATUS_FILE_DEL);
 		Integer tag3 = fileRecycleMapper.insertSelective(recycle);
+		if (tag3 == null || tag3 <= 0) {
+			log.warn("删除文件创建回收站记录失败: userId={}, fileId={}, fileKey={}, affectedRows={}",
+					user.getId(), userFile.getId(), userFile.getKey(), tag3);
+			return null;
+		}
+		return recycle;
+	}
 
-		// userService.updatePrincipal();
-
+	private void registerRecycleCleanupTasks(List<FileRecycle> recycles) {
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 			@Override
 			public void afterCommit() {
-				try {
-					routeService.postMsgToRoute(recycle.getRecycleId().toString(), appConfiguration.getDelFilePath(), recycle, Result.class);
-				} catch (RuntimeException e) {
-					log.error("创建回收站清理任务失败: {}", recycle.getRecycleId(), e);
+				for (FileRecycle recycle : recycles) {
+					try {
+						routeService.postMsgToRoute(recycle.getRecycleId().toString(),
+								appConfiguration.getDelFilePath(), recycle, Result.class);
+					} catch (RuntimeException e) {
+						log.error("创建回收站清理任务失败: {}", recycle.getRecycleId(), e);
+					}
 				}
 			}
 		});
+	}
 
-		if(tag3 != null && tag3 > 0){
-			return result;
-		}else {
-			log.warn("删除文件创建回收站记录失败: userId={}, fileId={}, fileKey={}, affectedRows={}",
-					user.getId(), userFile.getId(), fileKey, tag3);
-			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-			result.setCode(NetdiskErrMsgConstant.DELETE_FILE_FAILED);
-			result.setMsg(NetdiskErrMsgConstant.getErrMessage(NetdiskErrMsgConstant.DELETE_FILE_FAILED));
-			return result;
-		}
+	private Result paramError() {
+		Result result = new Result();
+		result.setCode(NetdiskErrMsgConstant.PARAM_IS_NULL);
+		return result;
+	}
+
+	private Result deleteFailed() {
+		Result result = new Result();
+		result.setCode(NetdiskErrMsgConstant.DELETE_FILE_FAILED);
+		return result;
 	}
 
 	/**
