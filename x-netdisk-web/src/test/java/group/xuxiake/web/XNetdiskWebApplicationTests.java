@@ -1,5 +1,6 @@
 package group.xuxiake.web;
 
+import com.github.pagehelper.PageInfo;
 import com.github.tobato.fastdfs.domain.proto.storage.DownloadCallback;
 import com.github.tobato.fastdfs.domain.fdfs.StorePath;
 import com.github.tobato.fastdfs.service.FastFileStorageClient;
@@ -12,6 +13,7 @@ import group.xuxiake.common.entity.User;
 import group.xuxiake.common.entity.FileRecycle;
 import group.xuxiake.common.entity.param.UserAppRegisteParam;
 import group.xuxiake.common.entity.param.UserProfileUpdateParam;
+import group.xuxiake.common.entity.show.FileShowMedia;
 import group.xuxiake.common.entity.show.TextPreviewInfo;
 import group.xuxiake.common.enums.ClientType;
 import group.xuxiake.common.mapper.FileMediaMapper;
@@ -37,6 +39,7 @@ import group.xuxiake.web.util.PasswordEncoder;
 import group.xuxiake.web.aspect.SysLogRecord;
 import group.xuxiake.web.service.impl.UserServiceImpl;
 import group.xuxiake.web.service.impl.FileServiceImpl;
+import group.xuxiake.web.service.impl.ImageServiceImpl;
 import group.xuxiake.web.service.impl.ShareFileServiceImpl;
 import group.xuxiake.web.service.impl.RecycleServiceImpl;
 import group.xuxiake.web.service.impl.StorageRollbackCleanupService;
@@ -58,8 +61,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -78,6 +83,37 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class XNetdiskWebApplicationTests {
+
+    @Test
+    void shouldGroupImagesByCalendarDay() {
+        ImageServiceImpl service = new ImageServiceImpl();
+        Calendar calendar = Calendar.getInstance();
+        calendar.set(2026, Calendar.DECEMBER, 2, 1, 0, 0);
+        calendar.set(Calendar.MILLISECOND, 0);
+        FileShowMedia decemberSecond = imageWithShootTime(calendar.getTime());
+        calendar.set(2026, Calendar.DECEMBER, 1, 23, 0, 0);
+        FileShowMedia decemberFirstNight = imageWithShootTime(calendar.getTime());
+        calendar.set(2026, Calendar.DECEMBER, 1, 1, 0, 0);
+        FileShowMedia decemberFirstMorning = imageWithShootTime(calendar.getTime());
+
+        PageInfo<FileShowMedia> pageInfo = new PageInfo<>(Arrays.asList(
+                decemberSecond, decemberFirstNight, decemberFirstMorning));
+        List<Map<Object, Object>> groups = service.sortImgByDay(pageInfo);
+
+        assertEquals(2, groups.size());
+        assertEquals(1, ((List<?>) groups.get(0).values().iterator().next()).size());
+        assertEquals(2, ((List<?>) groups.get(1).values().iterator().next()).size());
+        assertEquals(service.getDay(decemberSecond.getFileMedia().getShootTime()),
+                groups.get(0).keySet().iterator().next());
+    }
+
+    private FileShowMedia imageWithShootTime(Date shootTime) {
+        FileMedia fileMedia = new FileMedia();
+        fileMedia.setShootTime(shootTime);
+        FileShowMedia image = new FileShowMedia();
+        image.setFileMedia(fileMedia);
+        return image;
+    }
 
     @Test
     void shouldRejectAvatarUploadWhenTransactionAdviceIsMissing() {
