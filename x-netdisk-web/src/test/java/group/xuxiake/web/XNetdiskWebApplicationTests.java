@@ -93,6 +93,7 @@ class XNetdiskWebApplicationTests {
         ImageServiceImpl service = new ImageServiceImpl();
         UserFileMapper userFileMapper = mock(UserFileMapper.class);
         ReflectionTestUtils.setField(service, "userFileMapper", userFileMapper);
+        ReflectionTestUtils.setField(service, "appConfiguration", new AppConfiguration());
 
         UserFile travel = directory(10, -1, "旅行");
         UserFile beijing = directory(11, 10, "北京");
@@ -121,17 +122,32 @@ class XNetdiskWebApplicationTests {
             Result result = service.listAlbums(page);
             PageInfo<AlbumShow> pageInfo = (PageInfo<AlbumShow>) result.getData();
 
-            assertEquals(2, pageInfo.getTotal());
+            assertEquals(3, pageInfo.getTotal());
             AlbumShow travelAlbum = pageInfo.getList().get(0);
             assertEquals(5, travelAlbum.getTotalImageCount());
             assertEquals(0, travelAlbum.getDirectImageCount());
             assertEquals(1, travelAlbum.getChildAlbumCount());
+            assertTrue(travelAlbum.getCoverUrls().isEmpty());
+            AlbumShow beijingAlbum = pageInfo.getList().get(1);
+            assertEquals("旅行 / 北京", beijingAlbum.getPathName());
+            assertEquals(5, beijingAlbum.getDirectImageCount());
             assertEquals(Arrays.asList(
                     "http://files/cover-1.jpg",
                     "http://files/cover-2.jpg",
                     "http://files/cover-3.jpg",
-                    "http://files/cover-4.jpg"), travelAlbum.getCoverUrls());
-            assertEquals(0, pageInfo.getList().get(1).getTotalImageCount());
+                    "http://files/cover-4.jpg"), beijingAlbum.getCoverUrls());
+            assertEquals(0, pageInfo.getList().get(2).getTotalImageCount());
+
+            page.setParentId(10);
+            Result parentDetail = service.albumDetail(page);
+            Map<String, Object> parentData = (Map<String, Object>) parentDetail.getData();
+            assertEquals(0, ((PageInfo<?>) parentData.get("images")).getTotal());
+
+            page.setParentId(11);
+            Result childDetail = service.albumDetail(page);
+            Map<String, Object> childData = (Map<String, Object>) childDetail.getData();
+            assertEquals(5, ((PageInfo<?>) childData.get("images")).getTotal());
+            assertFalse(((List<?>) childData.get("list")).isEmpty());
         } finally {
             ThreadContext.unbindSubject();
         }

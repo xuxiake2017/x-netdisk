@@ -88,15 +88,9 @@ public class ImageServiceImpl implements ImageService {
         User user = (User) SecurityUtils.getSubject().getPrincipal();
         normalizePage(page);
         AlbumSnapshot snapshot = buildAlbumSnapshot(user.getId());
-        Integer parentId = page.getParentId();
-        if (!isOwnedAlbum(snapshot, parentId)) {
-            return forbidden();
-        }
         List<AlbumShow> albums = new ArrayList<>();
         for (UserFile directory : snapshot.directories) {
-            if (Objects.equals(directory.getParentId(), parentId)) {
-                albums.add(toAlbumShow(directory, snapshot.metrics.get(directory.getId())));
-            }
+            albums.add(toAlbumShow(directory, snapshot.metrics.get(directory.getId()), snapshot.directoryById));
         }
         Result result = new Result();
         result.setData(pageInfo(albums, page));
@@ -122,16 +116,18 @@ public class ImageServiceImpl implements ImageService {
         List<AlbumShow> childAlbums = new ArrayList<>();
         for (UserFile directory : snapshot.directories) {
             if (Objects.equals(directory.getParentId(), folderId)) {
-                childAlbums.add(toAlbumShow(directory, snapshot.metrics.get(directory.getId())));
+                childAlbums.add(toAlbumShow(directory, snapshot.metrics.get(directory.getId()), snapshot.directoryById));
             }
         }
 
+        PageInfo<FileShowMedia> imagePage = pageInfo(directImages, page);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("album", folderId == -1 ? rootAlbum() :
-                toAlbumShow(snapshot.directoryById.get(folderId), snapshot.metrics.get(folderId)));
+                toAlbumShow(snapshot.directoryById.get(folderId), snapshot.metrics.get(folderId), snapshot.directoryById));
         data.put("path", albumPath(folderId, snapshot.directoryById));
         data.put("childAlbums", childAlbums);
-        data.put("images", pageInfo(directImages, page));
+        data.put("images", imagePage);
+        data.put("list", sortImgByDay(imagePage));
         data.put("nginxServer", appConfiguration.getFdfsNginxServer());
         Result result = new Result();
         result.setData(data);
@@ -167,7 +163,7 @@ public class ImageServiceImpl implements ImageService {
                 if (direct) {
                     albumMetrics.directImageCount++;
                 }
-                if (image.getFileOrigin() != null) {
+                if (direct && image.getFileOrigin() != null) {
                     albumMetrics.addCover(image.getFileOrigin().getPreviewUrl());
                 }
                 direct = false;
@@ -177,18 +173,31 @@ public class ImageServiceImpl implements ImageService {
         return new AlbumSnapshot(directories, images, directoryById, metrics);
     }
 
-    private AlbumShow toAlbumShow(UserFile directory, AlbumMetrics metrics) {
+    private AlbumShow toAlbumShow(UserFile directory, AlbumMetrics metrics,
+                                  Map<Integer, UserFile> directoryById) {
         AlbumShow album = new AlbumShow();
         album.setId(directory.getId());
         album.setParentId(directory.getParentId());
         album.setKey(directory.getKey());
         album.setName(directory.getFileName());
+        album.setPathName(albumPathName(directory, directoryById));
         album.setCoverUrls(new ArrayList<>(metrics.coverUrls));
         album.setDirectImageCount(metrics.directImageCount);
         album.setTotalImageCount(metrics.totalImageCount);
         album.setChildAlbumCount(metrics.childAlbumCount);
         album.setUpdateTime(directory.getUpdateTime());
         return album;
+    }
+
+    private String albumPathName(UserFile directory, Map<Integer, UserFile> directoryById) {
+        LinkedList<String> names = new LinkedList<>();
+        Set<Integer> visited = new HashSet<>();
+        UserFile current = directory;
+        while (current != null && visited.add(current.getId())) {
+            names.addFirst(current.getFileName());
+            current = directoryById.get(current.getParentId());
+        }
+        return String.join(" / ", names);
     }
 
     private AlbumShow rootAlbum() {

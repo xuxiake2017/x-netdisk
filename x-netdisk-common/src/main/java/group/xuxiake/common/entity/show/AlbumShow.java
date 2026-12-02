@@ -11,6 +11,7 @@ public class AlbumShow {
     private Integer parentId;
     private String key;
     private String name;
+    private String pathName;
     private List<String> coverUrls;
     private Integer directImageCount;
     private Integer totalImageCount;
