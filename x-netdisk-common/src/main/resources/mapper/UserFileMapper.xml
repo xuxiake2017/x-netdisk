@@ -164,6 +164,16 @@
   	order by create_time desc
   </select>
 
+  <select id="findAllNormalDirectories" resultMap="BaseResultMap">
+    select
+    <include refid="Base_Column_List" />
+    from x_user_file
+    where user_id = #{userId}
+      and status = ${@group.xuxiake.common.util.NetdiskConstant@FILE_STATUS_OF_NORMAL}
+      and is_dir = ${@group.xuxiake.common.util.NetdiskConstant@FILE_IS_DIR}
+    order by update_time desc, id desc
+  </select>
+
   <select id="findFileByKey" resultMap="BaseResultMap">
   	select
     <include refid="Base_Column_List" />

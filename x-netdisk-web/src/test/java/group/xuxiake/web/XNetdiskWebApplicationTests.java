@@ -7,6 +7,7 @@ import com.github.tobato.fastdfs.service.FastFileStorageClient;
 import group.xuxiake.common.entity.FileMedia;
 import group.xuxiake.common.entity.FileOrigin;
 import group.xuxiake.common.entity.FileShare;
+import group.xuxiake.common.entity.Page;
 import group.xuxiake.common.entity.Result;
 import group.xuxiake.common.entity.UserFile;
 import group.xuxiake.common.entity.User;
@@ -14,6 +15,7 @@ import group.xuxiake.common.entity.FileRecycle;
 import group.xuxiake.common.entity.param.UserAppRegisteParam;
 import group.xuxiake.common.entity.param.UserProfileUpdateParam;
 import group.xuxiake.common.entity.show.FileShowMedia;
+import group.xuxiake.common.entity.show.AlbumShow;
 import group.xuxiake.common.entity.show.TextPreviewInfo;
 import group.xuxiake.common.enums.ClientType;
 import group.xuxiake.common.mapper.FileMediaMapper;
@@ -60,6 +62,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
@@ -83,6 +86,64 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class XNetdiskWebApplicationTests {
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldBuildAlbumsFromTheExistingFolderTree() {
+        ImageServiceImpl service = new ImageServiceImpl();
+        UserFileMapper userFileMapper = mock(UserFileMapper.class);
+        ReflectionTestUtils.setField(service, "userFileMapper", userFileMapper);
+
+        UserFile travel = directory(10, -1, "旅行");
+        UserFile beijing = directory(11, 10, "北京");
+        UserFile empty = directory(12, -1, "空相册");
+        List<FileShowMedia> images = new ArrayList<>();
+        for (int index = 1; index <= 5; index++) {
+            FileShowMedia image = imageWithShootTime(new Date());
+            image.setParentId(11);
+            FileOrigin origin = new FileOrigin();
+            origin.setPreviewUrl("http://files/cover-" + index + ".jpg");
+            image.setFileOrigin(origin);
+            images.add(image);
+        }
+        when(userFileMapper.findAllNormalDirectories(7)).thenReturn(Arrays.asList(travel, beijing, empty));
+        when(userFileMapper.findAllImg(7)).thenReturn(images);
+
+        User principal = new User();
+        principal.setId(7);
+        Subject subject = mock(Subject.class);
+        when(subject.getPrincipal()).thenReturn(principal);
+        Page page = new Page();
+        page.setParentId(-1);
+
+        ThreadContext.bind(subject);
+        try {
+            Result result = service.listAlbums(page);
+            PageInfo<AlbumShow> pageInfo = (PageInfo<AlbumShow>) result.getData();
+
+            assertEquals(2, pageInfo.getTotal());
+            AlbumShow travelAlbum = pageInfo.getList().get(0);
+            assertEquals(5, travelAlbum.getTotalImageCount());
+            assertEquals(0, travelAlbum.getDirectImageCount());
+            assertEquals(1, travelAlbum.getChildAlbumCount());
+            assertEquals(Arrays.asList(
+                    "http://files/cover-1.jpg",
+                    "http://files/cover-2.jpg",
+                    "http://files/cover-3.jpg",
+                    "http://files/cover-4.jpg"), travelAlbum.getCoverUrls());
+            assertEquals(0, pageInfo.getList().get(1).getTotalImageCount());
+        } finally {
+            ThreadContext.unbindSubject();
+        }
+    }
+
+    private UserFile directory(int id, int parentId, String name) {
+        UserFile directory = new UserFile();
+        directory.setId(id);
+        directory.setParentId(parentId);
+        directory.setFileName(name);
+        return directory;
+    }
 
     @Test
     void shouldGroupImagesByCalendarDay() {

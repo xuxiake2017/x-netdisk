@@ -30,6 +30,11 @@ public interface UserFileMapper {
      * @return
      */
     List<UserFile> findAllDir(@Param("userId") Integer userId, @Param("parentId") Integer parentId);
+
+    /**
+     * 查询用户所有正常文件夹，用于构建相册目录树。
+     */
+    List<UserFile> findAllNormalDirectories(Integer userId);
     /**
      * 根据文件标识符找文件（每个文件都有唯一的文件标识符）
      * @param key

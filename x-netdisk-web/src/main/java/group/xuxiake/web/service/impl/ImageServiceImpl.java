@@ -3,8 +3,12 @@ package group.xuxiake.web.service.impl;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import group.xuxiake.common.entity.User;
+import group.xuxiake.common.entity.UserFile;
+import group.xuxiake.common.entity.show.AlbumPathItem;
+import group.xuxiake.common.entity.show.AlbumShow;
 import group.xuxiake.common.entity.show.FileShowMedia;
 import group.xuxiake.common.mapper.UserFileMapper;
+import group.xuxiake.common.util.NetdiskErrMsgConstant;
 import group.xuxiake.web.configuration.AppConfiguration;
 import group.xuxiake.common.entity.Page;
 import group.xuxiake.web.service.ImageService;
@@ -19,6 +23,7 @@ import java.util.*;
 public class ImageServiceImpl implements ImageService {
 
     private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_ALBUM_COVER_COUNT = 4;
     private static final TimeZone IMAGE_TIME_ZONE = TimeZone.getTimeZone("GMT+8");
 
     @Resource
@@ -78,6 +83,164 @@ public class ImageServiceImpl implements ImageService {
         return result;
     }
 
+    @Override
+    public Result listAlbums(Page page) {
+        User user = (User) SecurityUtils.getSubject().getPrincipal();
+        normalizePage(page);
+        AlbumSnapshot snapshot = buildAlbumSnapshot(user.getId());
+        Integer parentId = page.getParentId();
+        if (!isOwnedAlbum(snapshot, parentId)) {
+            return forbidden();
+        }
+        List<AlbumShow> albums = new ArrayList<>();
+        for (UserFile directory : snapshot.directories) {
+            if (Objects.equals(directory.getParentId(), parentId)) {
+                albums.add(toAlbumShow(directory, snapshot.metrics.get(directory.getId())));
+            }
+        }
+        Result result = new Result();
+        result.setData(pageInfo(albums, page));
+        return result;
+    }
+
+    @Override
+    public Result albumDetail(Page page) {
+        User user = (User) SecurityUtils.getSubject().getPrincipal();
+        normalizePage(page);
+        AlbumSnapshot snapshot = buildAlbumSnapshot(user.getId());
+        Integer folderId = page.getParentId();
+        if (!isOwnedAlbum(snapshot, folderId)) {
+            return forbidden();
+        }
+
+        List<FileShowMedia> directImages = new ArrayList<>();
+        for (FileShowMedia image : snapshot.images) {
+            if (Objects.equals(image.getParentId(), folderId)) {
+                directImages.add(image);
+            }
+        }
+        List<AlbumShow> childAlbums = new ArrayList<>();
+        for (UserFile directory : snapshot.directories) {
+            if (Objects.equals(directory.getParentId(), folderId)) {
+                childAlbums.add(toAlbumShow(directory, snapshot.metrics.get(directory.getId())));
+            }
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("album", folderId == -1 ? rootAlbum() :
+                toAlbumShow(snapshot.directoryById.get(folderId), snapshot.metrics.get(folderId)));
+        data.put("path", albumPath(folderId, snapshot.directoryById));
+        data.put("childAlbums", childAlbums);
+        data.put("images", pageInfo(directImages, page));
+        data.put("nginxServer", appConfiguration.getFdfsNginxServer());
+        Result result = new Result();
+        result.setData(data);
+        return result;
+    }
+
+    private AlbumSnapshot buildAlbumSnapshot(Integer userId) {
+        List<UserFile> directories = userFileMapper.findAllNormalDirectories(userId);
+        List<FileShowMedia> images = userFileMapper.findAllImg(userId);
+        Map<Integer, UserFile> directoryById = new HashMap<>();
+        Map<Integer, AlbumMetrics> metrics = new HashMap<>();
+        for (UserFile directory : directories) {
+            directoryById.put(directory.getId(), directory);
+            metrics.put(directory.getId(), new AlbumMetrics());
+        }
+        for (UserFile directory : directories) {
+            AlbumMetrics parentMetrics = metrics.get(directory.getParentId());
+            if (parentMetrics != null) {
+                parentMetrics.childAlbumCount++;
+            }
+        }
+        for (FileShowMedia image : images) {
+            Integer directoryId = image.getParentId();
+            boolean direct = true;
+            Set<Integer> visited = new HashSet<>();
+            while (directoryId != null && directoryId != -1 && visited.add(directoryId)) {
+                AlbumMetrics albumMetrics = metrics.get(directoryId);
+                UserFile directory = directoryById.get(directoryId);
+                if (albumMetrics == null || directory == null) {
+                    break;
+                }
+                albumMetrics.totalImageCount++;
+                if (direct) {
+                    albumMetrics.directImageCount++;
+                }
+                if (image.getFileOrigin() != null) {
+                    albumMetrics.addCover(image.getFileOrigin().getPreviewUrl());
+                }
+                direct = false;
+                directoryId = directory.getParentId();
+            }
+        }
+        return new AlbumSnapshot(directories, images, directoryById, metrics);
+    }
+
+    private AlbumShow toAlbumShow(UserFile directory, AlbumMetrics metrics) {
+        AlbumShow album = new AlbumShow();
+        album.setId(directory.getId());
+        album.setParentId(directory.getParentId());
+        album.setKey(directory.getKey());
+        album.setName(directory.getFileName());
+        album.setCoverUrls(new ArrayList<>(metrics.coverUrls));
+        album.setDirectImageCount(metrics.directImageCount);
+        album.setTotalImageCount(metrics.totalImageCount);
+        album.setChildAlbumCount(metrics.childAlbumCount);
+        album.setUpdateTime(directory.getUpdateTime());
+        return album;
+    }
+
+    private AlbumShow rootAlbum() {
+        AlbumShow album = new AlbumShow();
+        album.setId(-1);
+        album.setName("我的相册");
+        return album;
+    }
+
+    private List<AlbumPathItem> albumPath(Integer folderId, Map<Integer, UserFile> directoryById) {
+        LinkedList<AlbumPathItem> path = new LinkedList<>();
+        Set<Integer> visited = new HashSet<>();
+        Integer currentId = folderId;
+        while (currentId != null && currentId != -1 && visited.add(currentId)) {
+            UserFile directory = directoryById.get(currentId);
+            if (directory == null) {
+                break;
+            }
+            path.addFirst(new AlbumPathItem(directory.getId(), directory.getFileName()));
+            currentId = directory.getParentId();
+        }
+        path.addFirst(new AlbumPathItem(-1, "我的相册"));
+        return path;
+    }
+
+    private boolean isOwnedAlbum(AlbumSnapshot snapshot, Integer folderId) {
+        return folderId != null && (folderId == -1 || snapshot.directoryById.containsKey(folderId));
+    }
+
+    private Result forbidden() {
+        Result result = new Result();
+        result.setCode(NetdiskErrMsgConstant.FORBIDDEN);
+        result.setMsg(NetdiskErrMsgConstant.getErrMessage(NetdiskErrMsgConstant.FORBIDDEN));
+        return result;
+    }
+
+    private <T> PageInfo<T> pageInfo(List<T> source, Page page) {
+        int pageNum = page.getPageNum();
+        int pageSize = page.getPageSize();
+        int fromIndex = Math.min((pageNum - 1) * pageSize, source.size());
+        int toIndex = Math.min(fromIndex + pageSize, source.size());
+        List<T> pageList = new ArrayList<>(source.subList(fromIndex, toIndex));
+        PageInfo<T> pageInfo = new PageInfo<>();
+        pageInfo.setPageNum(pageNum);
+        pageInfo.setPageSize(pageSize);
+        pageInfo.setTotal(source.size());
+        pageInfo.setPages((source.size() + pageSize - 1) / pageSize);
+        pageInfo.setSize(pageList.size());
+        pageInfo.setList(pageList);
+        return pageInfo;
+    }
+
     private void normalizePage(Page page) {
         if (page.getPageNum() == null || page.getPageNum() < 1) {
             page.setPageNum(1);
@@ -86,6 +249,36 @@ public class ImageServiceImpl implements ImageService {
             page.setPageSize(15);
         } else if (page.getPageSize() > MAX_PAGE_SIZE) {
             page.setPageSize(MAX_PAGE_SIZE);
+        }
+    }
+
+    private static class AlbumMetrics {
+        private final List<String> coverUrls = new ArrayList<>();
+        private int directImageCount;
+        private int totalImageCount;
+        private int childAlbumCount;
+
+        private void addCover(String coverUrl) {
+            if (coverUrl != null && coverUrls.size() < MAX_ALBUM_COVER_COUNT
+                    && !coverUrls.contains(coverUrl)) {
+                coverUrls.add(coverUrl);
+            }
+        }
+    }
+
+    private static class AlbumSnapshot {
+        private final List<UserFile> directories;
+        private final List<FileShowMedia> images;
+        private final Map<Integer, UserFile> directoryById;
+        private final Map<Integer, AlbumMetrics> metrics;
+
+        private AlbumSnapshot(List<UserFile> directories, List<FileShowMedia> images,
+                              Map<Integer, UserFile> directoryById,
+                              Map<Integer, AlbumMetrics> metrics) {
+            this.directories = directories;
+            this.images = images;
+            this.directoryById = directoryById;
+            this.metrics = metrics;
         }
     }
 }

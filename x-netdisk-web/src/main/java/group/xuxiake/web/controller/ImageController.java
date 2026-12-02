@@ -30,4 +30,16 @@ public class ImageController {
 	public Result toImgList(Page page) {
 		return imageService.toImgList(page);
 	}
+
+	@RequestMapping(value = "/listAlbums", method = RequestMethod.POST)
+	@ResponseBody
+	public Result listAlbums(Page page) {
+		return imageService.listAlbums(page);
+	}
+
+	@RequestMapping(value = "/albumDetail", method = RequestMethod.POST)
+	@ResponseBody
+	public Result albumDetail(Page page) {
+		return imageService.albumDetail(page);
+	}
 }
