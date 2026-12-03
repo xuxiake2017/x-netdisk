@@ -28,4 +28,8 @@ public class RecycleShowList {
     private Integer fileType;
     // 是否是文件
     private Integer isDir;
+    // 图片预览地址
+    private String previewUrl;
+    // 视频缩略图地址
+    private String thumbnailUrl;
 }

@@ -120,6 +120,8 @@
     <result column="file_Size" property="fileSize" />
     <result column="file_Type" property="fileType" />
     <result column="is_Dir" property="isDir" />
+    <result column="preview_url" property="previewUrl" />
+    <result column="thumbnail_url" property="thumbnailUrl" />
   </resultMap>
 
   <!--查出用户回收站所有文件-->
@@ -132,14 +134,17 @@
     user_file.file_name,
     file_origin.file_size,
     IFNULL(file_origin.file_type, ${@group.xuxiake.common.util.NetdiskConstant@FILE_TYPE_OF_DIR}) file_type,
-    user_file.is_dir
-    from
-    x_file_recycle file_recycle,
-    x_user_file user_file
-    LEFT JOIN x_file_origin file_origin ON user_file.origin_id = file_origin.id
-    where
-    file_recycle.file_id = user_file.id
-    AND file_recycle.delete_user_id = #{deleteUserId}
+    user_file.is_dir,
+    file_origin.preview_url,
+    (select media.thumbnail_url
+       from x_file_media media
+      where media.origin_id = file_origin.id
+      order by media.id desc
+      limit 1) thumbnail_url
+    from x_file_recycle file_recycle
+    inner join x_user_file user_file on file_recycle.file_id = user_file.id
+    left join x_file_origin file_origin on user_file.origin_id = file_origin.id
+    where file_recycle.delete_user_id = #{deleteUserId}
     AND file_recycle.recycle_status = ${@group.xuxiake.common.util.NetdiskConstant@RECYCLE_STATUS_FILE_DEL}
     AND file_recycle.over_time &gt; NOW()
     <if test="fileName != null and fileName != ''">
