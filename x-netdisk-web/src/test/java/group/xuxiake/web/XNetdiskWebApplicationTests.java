@@ -132,13 +132,8 @@ class XNetdiskWebApplicationTests {
             Result result = service.listAlbums(page);
             PageInfo<AlbumShow> pageInfo = (PageInfo<AlbumShow>) result.getData();
 
-            assertEquals(3, pageInfo.getTotal());
-            AlbumShow travelAlbum = pageInfo.getList().get(0);
-            assertEquals(5, travelAlbum.getTotalImageCount());
-            assertEquals(0, travelAlbum.getDirectImageCount());
-            assertEquals(1, travelAlbum.getChildAlbumCount());
-            assertTrue(travelAlbum.getCoverUrls().isEmpty());
-            AlbumShow beijingAlbum = pageInfo.getList().get(1);
+            assertEquals(1, pageInfo.getTotal());
+            AlbumShow beijingAlbum = pageInfo.getList().get(0);
             assertEquals("旅行 / 北京", beijingAlbum.getPathName());
             assertEquals(5, beijingAlbum.getDirectImageCount());
             assertEquals(Arrays.asList(
@@ -146,7 +141,6 @@ class XNetdiskWebApplicationTests {
                     "http://files/cover-2.jpg",
                     "http://files/cover-3.jpg",
                     "http://files/cover-4.jpg"), beijingAlbum.getCoverUrls());
-            assertEquals(0, pageInfo.getList().get(2).getTotalImageCount());
 
             page.setParentId(10);
             Result parentDetail = service.albumDetail(page);

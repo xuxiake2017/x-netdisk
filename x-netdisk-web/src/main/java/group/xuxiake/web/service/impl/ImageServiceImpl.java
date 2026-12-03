@@ -100,7 +100,11 @@ public class ImageServiceImpl implements ImageService {
         AlbumSnapshot snapshot = buildAlbumSnapshot(user.getId());
         List<AlbumShow> albums = new ArrayList<>();
         for (UserFile directory : snapshot.directories) {
-            albums.add(toAlbumShow(directory, snapshot.metrics.get(directory.getId()), snapshot.directoryById));
+            AlbumMetrics metrics = snapshot.metrics.get(directory.getId());
+            // 相册内容按当前文件夹直属媒体展示，空文件夹和仅包含子文件夹的目录不作为相册返回。
+            if (metrics != null && metrics.directImageCount > 0) {
+                albums.add(toAlbumShow(directory, metrics, snapshot.directoryById));
+            }
         }
         Result result = new Result();
         result.setData(pageInfo(albums, page));
