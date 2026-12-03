@@ -773,11 +773,54 @@ class XNetdiskWebApplicationTests {
         FileMedia fileMedia = new FileMedia();
 
         ReflectionTestUtils.invokeMethod(ConvertVideoUtil.class, "applyVideoInfo",
-                "width=1920\nheight=1080\nduration=12.345000\n", fileMedia);
+                "width=1920\nheight=1080\nduration=12.345000\n"
+                        + "TAG:creation_time=2026-11-30T03:34:12.000000Z\n",
+                fileMedia, 1L);
 
         assertEquals(1920, fileMedia.getVideoWidth());
         assertEquals(1080, fileMedia.getVideoHeight());
         assertEquals(12345, fileMedia.getVideoDuration());
+        assertEquals(Date.from(java.time.Instant.parse("2026-11-30T03:34:12Z")), fileMedia.getShootTime());
+    }
+
+    @Test
+    void shouldUseLastModifiedTimeWhenVideoHasNoShootTime() {
+        FileMedia fileMedia = new FileMedia();
+        long lastModifiedDate = 1795996800000L;
+
+        ReflectionTestUtils.invokeMethod(ConvertVideoUtil.class, "applyVideoInfo",
+                "width=1280\nheight=720\nduration=2.000000\n", fileMedia, lastModifiedDate);
+
+        assertEquals(new Date(lastModifiedDate), fileMedia.getShootTime());
+    }
+
+    @Test
+    void shouldParseQuickTimeShootTimeWithoutOffsetColon() {
+        FileMedia fileMedia = new FileMedia();
+
+        ReflectionTestUtils.invokeMethod(ConvertVideoUtil.class, "applyVideoInfo",
+                "width=720\nheight=1280\nduration=3.000000\n"
+                        + "TAG:com.apple.quicktime.creationdate=2026-11-30T11:34:12+0800\n",
+                fileMedia, 1L);
+
+        assertEquals(Date.from(java.time.Instant.parse("2026-11-30T03:34:12Z")), fileMedia.getShootTime());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldUseMobileCompatibleVideoEncodingOptions() {
+        List<String> command = (List<String>) ReflectionTestUtils.invokeMethod(ConvertVideoUtil.class,
+                "buildVideoConvertCommand", (Object) new String[]{"source.mov", "converted.mp4", "preview.mp4"});
+
+        assertTrue(command.contains("libx264"));
+        assertTrue(command.contains("yuv420p"));
+        assertTrue(command.contains("main"));
+        assertTrue(command.contains("4.1"));
+        assertTrue(command.contains("aac"));
+        assertTrue(command.contains("128k"));
+        assertTrue(command.contains("44100"));
+        assertTrue(command.stream().anyMatch(option -> option.contains("force_divisible_by=2")
+                && option.contains("fps=30")));
     }
 
     @Test

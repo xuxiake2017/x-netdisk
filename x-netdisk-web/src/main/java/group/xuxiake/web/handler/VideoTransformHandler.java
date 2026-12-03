@@ -25,6 +25,7 @@ public class VideoTransformHandler implements Runnable {
     private String nginxServer;
     private FastDFSClientWrapper fastDFSClientWrapper;
     private FileMedia fileMedia;
+    private Long lastModifiedDate;
 
     public VideoTransformHandler(FileOriginMapper fileOriginMapper,
                                  FileMediaMapper fileMediaMapper,
@@ -32,7 +33,8 @@ public class VideoTransformHandler implements Runnable {
                                  String[] paths,
                                  FileOrigin fileOrigin,
                                  String nginxServer,
-                                 FileMedia fileMedia) {
+                                 FileMedia fileMedia,
+                                 Long lastModifiedDate) {
         this.fileOriginMapper = fileOriginMapper;
         this.fileMediaMapper = fileMediaMapper;
         this.fastDFSClientWrapper = fastDFSClientWrapper;
@@ -40,6 +42,7 @@ public class VideoTransformHandler implements Runnable {
         this.fileOrigin = fileOrigin;
         this.nginxServer = nginxServer;
         this.fileMedia = fileMedia;
+        this.lastModifiedDate = lastModifiedDate;
     }
 
     @Override
@@ -50,7 +53,7 @@ public class VideoTransformHandler implements Runnable {
                 return;
             }
             fastDFSClientWrapper.downloadFile(fileOrigin.getFilePath(), new File(paths[0]));
-            ConvertVideoUtil.readVideoInfo(new File(paths[0]), fileMedia);
+            ConvertVideoUtil.readVideoInfo(new File(paths[0]), fileMedia, lastModifiedDate);
 
             ConvertVideoUtil.thumbnail(paths[0], paths[3], fileMedia.getVideoDuration().longValue());
             String thumbnailPath = fastDFSClientWrapper.uploadFile(new File(paths[3]), "jpg");
@@ -68,7 +71,7 @@ public class VideoTransformHandler implements Runnable {
             }
 
             Long start = System.currentTimeMillis();
-            ConvertVideoUtil.convertToMp4(paths, fileMedia);
+            ConvertVideoUtil.convertToMp4(paths);
             Long end = System.currentTimeMillis();
             log.info("视频转码耗时：" + (end - start) / 1000 + "秒");
 

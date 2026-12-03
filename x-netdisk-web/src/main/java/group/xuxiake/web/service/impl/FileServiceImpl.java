@@ -596,7 +596,7 @@ public class FileServiceImpl implements FileService {
 			String thumbnailCachePath = FileUtil.makeCachePath(cacheParentPath, FileUtil.makeFileTempName("jpg"));
 			String[] paths = {cachePathBefore, cachePathMiddle, cachePathAfter, thumbnailCachePath};
 			scheduleMediaTask(new VideoTransformHandler(fileOriginMapper, fileMediaMapper,
-					fastDFSClientWrapper, paths, fileOrigin, fdfsNginxServer, fileMedia), paths);
+					fastDFSClientWrapper, paths, fileOrigin, fdfsNginxServer, fileMedia, lastModifiedDate), paths);
 		}
 		if (fileOrigin.getFileType() == NetdiskConstant.FILE_TYPE_OF_MUSIC) {
 			// 所有已识别音频统一转为 MP3，便于浏览器播放。
