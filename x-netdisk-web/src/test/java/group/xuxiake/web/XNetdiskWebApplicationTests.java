@@ -106,7 +106,14 @@ class XNetdiskWebApplicationTests {
             FileShowMedia image = imageWithShootTime(new Date());
             image.setParentId(11);
             FileOrigin origin = new FileOrigin();
-            origin.setPreviewUrl("http://files/cover-" + index + ".jpg");
+            if (index == 1) {
+                origin.setFileType(NetdiskConstant.FILE_TYPE_OF_VIDEO);
+                FileMedia media = image.getFileMedia();
+                media.setThumbnailUrl("http://files/video-cover.jpg");
+            } else {
+                origin.setFileType(NetdiskConstant.FILE_TYPE_OF_PIC);
+                origin.setPreviewUrl("http://files/cover-" + index + ".jpg");
+            }
             image.setFileOrigin(origin);
             images.add(image);
         }
@@ -135,7 +142,7 @@ class XNetdiskWebApplicationTests {
             assertEquals("旅行 / 北京", beijingAlbum.getPathName());
             assertEquals(5, beijingAlbum.getDirectImageCount());
             assertEquals(Arrays.asList(
-                    "http://files/cover-1.jpg",
+                    "http://files/video-cover.jpg",
                     "http://files/cover-2.jpg",
                     "http://files/cover-3.jpg",
                     "http://files/cover-4.jpg"), beijingAlbum.getCoverUrls());
@@ -185,6 +192,20 @@ class XNetdiskWebApplicationTests {
         assertEquals(2, ((List<?>) groups.get(1).values().iterator().next()).size());
         assertEquals(service.getDay(decemberSecond.getFileMedia().getShootTime()),
                 groups.get(0).keySet().iterator().next());
+    }
+
+    @Test
+    void shouldUseFileCreateTimeWhenHistoricalMediaHasNoShootTime() {
+        ImageServiceImpl service = new ImageServiceImpl();
+        Date createTime = new Date(1796169600000L);
+        FileShowMedia historicalVideo = imageWithShootTime(null);
+        historicalVideo.setCreateTime(createTime);
+
+        PageInfo<FileShowMedia> pageInfo = new PageInfo<>(Arrays.asList(historicalVideo));
+        List<Map<Object, Object>> groups = service.sortImgByDay(pageInfo);
+
+        assertEquals(createTime, historicalVideo.getFileMedia().getShootTime());
+        assertEquals(service.getDay(createTime), groups.get(0).keySet().iterator().next());
     }
 
     private FileShowMedia imageWithShootTime(Date shootTime) {
@@ -355,7 +376,7 @@ class XNetdiskWebApplicationTests {
         FileOrigin firstOrigin = new FileOrigin();
         firstOrigin.setFileType(NetdiskConstant.FILE_TYPE_OF_PIC);
         FileOrigin secondOrigin = new FileOrigin();
-        secondOrigin.setFileType(NetdiskConstant.FILE_TYPE_OF_PIC);
+        secondOrigin.setFileType(NetdiskConstant.FILE_TYPE_OF_VIDEO);
 
         when(userFileMapper.findOwnedFileByKeyForUpdate("first-key", 7)).thenReturn(first);
         when(userFileMapper.findOwnedFileByKeyForUpdate("second-key", 7)).thenReturn(second);

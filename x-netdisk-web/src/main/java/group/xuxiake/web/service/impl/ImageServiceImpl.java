@@ -4,10 +4,12 @@ import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import group.xuxiake.common.entity.User;
 import group.xuxiake.common.entity.UserFile;
+import group.xuxiake.common.entity.FileMedia;
 import group.xuxiake.common.entity.show.AlbumPathItem;
 import group.xuxiake.common.entity.show.AlbumShow;
 import group.xuxiake.common.entity.show.FileShowMedia;
 import group.xuxiake.common.mapper.UserFileMapper;
+import group.xuxiake.common.util.NetdiskConstant;
 import group.xuxiake.common.util.NetdiskErrMsgConstant;
 import group.xuxiake.web.configuration.AppConfiguration;
 import group.xuxiake.common.entity.Page;
@@ -43,7 +45,15 @@ public class ImageServiceImpl implements ImageService {
         }
         Map<Long, List<FileShowMedia>> imagesByDay = new LinkedHashMap<>();
         for (FileShowMedia image : list) {
-            long day = getDay(image.getFileMedia().getShootTime());
+            Date shootTime = image.getFileMedia() == null ? null : image.getFileMedia().getShootTime();
+            if (shootTime == null) {
+                shootTime = image.getCreateTime();
+                if (image.getFileMedia() == null) {
+                    image.setFileMedia(new FileMedia());
+                }
+                image.getFileMedia().setShootTime(shootTime);
+            }
+            long day = getDay(shootTime);
             imagesByDay.computeIfAbsent(day, key -> new ArrayList<>()).add(image);
         }
         for (Map.Entry<Long, List<FileShowMedia>> entry : imagesByDay.entrySet()) {
@@ -163,14 +173,24 @@ public class ImageServiceImpl implements ImageService {
                 if (direct) {
                     albumMetrics.directImageCount++;
                 }
-                if (direct && image.getFileOrigin() != null) {
-                    albumMetrics.addCover(image.getFileOrigin().getPreviewUrl());
+                if (direct) {
+                    albumMetrics.addCover(mediaCoverUrl(image));
                 }
                 direct = false;
                 directoryId = directory.getParentId();
             }
         }
         return new AlbumSnapshot(directories, images, directoryById, metrics);
+    }
+
+    private String mediaCoverUrl(FileShowMedia media) {
+        if (media.getFileOrigin() == null) {
+            return null;
+        }
+        if (Objects.equals(media.getFileOrigin().getFileType(), NetdiskConstant.FILE_TYPE_OF_VIDEO)) {
+            return media.getFileMedia() == null ? null : media.getFileMedia().getThumbnailUrl();
+        }
+        return media.getFileOrigin().getPreviewUrl();
     }
 
     private AlbumShow toAlbumShow(UserFile directory, AlbumMetrics metrics,

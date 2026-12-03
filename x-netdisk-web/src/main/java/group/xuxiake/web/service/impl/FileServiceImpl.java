@@ -783,7 +783,7 @@ public class FileServiceImpl implements FileService {
 		}
 		List<String> fileKeys = param.getFileKeys();
 		if (fileKeys != null && fileKeys.size() > MAX_BATCH_MOVE_SIZE) {
-			return requestError("单次最多添加" + MAX_BATCH_MOVE_SIZE + "张照片");
+            return requestError("单次最多添加" + MAX_BATCH_MOVE_SIZE + "个文件");
 		}
 		List<String> normalizedKeys = normalizeBatchKeys(fileKeys);
 		if (normalizedKeys == null) {
@@ -803,8 +803,9 @@ public class FileServiceImpl implements FileService {
 			FileOrigin origin = fileOriginMapper.findByUserFileId(image.getId());
 			if (!Objects.equals(image.getIsDir(), NetdiskConstant.FILE_IS_NOT_DIR)
 					|| origin == null
-					|| !Objects.equals(origin.getFileType(), NetdiskConstant.FILE_TYPE_OF_PIC)) {
-				return requestError("只能添加图片到相册");
+                    || (!Objects.equals(origin.getFileType(), NetdiskConstant.FILE_TYPE_OF_PIC)
+                    && !Objects.equals(origin.getFileType(), NetdiskConstant.FILE_TYPE_OF_VIDEO))) {
+                return requestError("只能添加照片或视频到相册");
 			}
 			images.add(image);
 		}

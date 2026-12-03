@@ -320,6 +320,7 @@
     <association property="fileOrigin" javaType="group.xuxiake.common.entity.FileOrigin">
       <result column="preview_url" property="previewUrl" jdbcType="VARCHAR" />
       <result column="file_path" property="filePath" jdbcType="VARCHAR" />
+      <result column="file_type" property="fileType" jdbcType="INTEGER" />
     </association>
   </resultMap>
 
@@ -327,7 +328,7 @@
   	select
       user_file.id, user_file.file_name, user_file.is_dir, user_file.user_id, user_file.parent_id, user_file.`key`, user_file.status, user_file.create_time,
       user_file.update_time,
-      file_media.shoot_time,
+      COALESCE(file_media.shoot_time, user_file.create_time) shoot_time,
       file_media.img_width,
       file_media.img_height,
       file_media.video_width,
@@ -337,18 +338,18 @@
       file_media.music_poster,
       file_media.music_artist,
       file_origin.preview_url,
-      file_origin.file_path
-    from
-      x_user_file user_file,
-      x_file_origin file_origin,
-      x_file_media file_media
-  	where
-      user_file.origin_id = file_origin.id
-      AND file_media.origin_id = file_origin.id
-      AND user_file.status = ${@group.xuxiake.common.util.NetdiskConstant@FILE_STATUS_OF_NORMAL}
+      file_origin.file_path,
+      file_origin.file_type
+    from x_user_file user_file
+    inner join x_file_origin file_origin on user_file.origin_id = file_origin.id
+    left join x_file_media file_media on file_media.origin_id = file_origin.id
+	where user_file.status = ${@group.xuxiake.common.util.NetdiskConstant@FILE_STATUS_OF_NORMAL}
       AND user_file.user_id = #{userId}
-      AND file_origin.file_type = ${@group.xuxiake.common.util.NetdiskConstant@FILE_TYPE_OF_PIC}
-      order by file_media.shoot_time desc, user_file.id desc
+      AND file_origin.file_type IN (
+        ${@group.xuxiake.common.util.NetdiskConstant@FILE_TYPE_OF_PIC},
+        ${@group.xuxiake.common.util.NetdiskConstant@FILE_TYPE_OF_VIDEO}
+      )
+      order by COALESCE(file_media.shoot_time, user_file.create_time) desc, user_file.id desc
   </select>
 
   <!--查询文件路径（文件名）-->
