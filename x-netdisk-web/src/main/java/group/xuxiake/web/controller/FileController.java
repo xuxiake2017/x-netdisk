@@ -3,6 +3,7 @@ package group.xuxiake.web.controller;
 import group.xuxiake.common.entity.Result;
 import group.xuxiake.common.entity.UserFile;
 import group.xuxiake.common.entity.param.BatchDeleteFileParam;
+import group.xuxiake.common.entity.param.BatchMoveImageParam;
 import group.xuxiake.web.service.FileService;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,6 +57,15 @@ public class FileController {
 	@ResponseBody
 	public Result batchDeleteFiles(@RequestBody BatchDeleteFileParam param) {
 		return fileService.batchDeleteFiles(param == null ? null : param.getFileKeys());
+	}
+
+	/**
+	 * 将不同目录中的图片批量移动到相册，也可在同一事务内新建相册。
+	 */
+	@RequestMapping(value="/batchMoveImages", method = RequestMethod.POST)
+	@ResponseBody
+	public Result batchMoveImages(@RequestBody BatchMoveImageParam param) {
+		return fileService.batchMoveImages(param);
 	}
 
 	/*

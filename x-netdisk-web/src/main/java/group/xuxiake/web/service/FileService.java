@@ -3,6 +3,7 @@ package group.xuxiake.web.service;
 import group.xuxiake.common.entity.Result;
 import group.xuxiake.common.entity.UserFile;
 import group.xuxiake.common.entity.param.FileUploadParamByMD5;
+import group.xuxiake.common.entity.param.BatchMoveImageParam;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -66,6 +67,11 @@ public interface FileService {
 	 * 批量删除文件，任一文件失败时整批回滚。
 	 */
 	Result batchDeleteFiles(List<String> fileKeys);
+
+	/**
+	 * 将图片批量移动到已有或新建的相册。
+	 */
+	Result batchMoveImages(BatchMoveImageParam param);
 
 	/**
 	 * 移动文件

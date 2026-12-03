@@ -192,6 +192,16 @@
     for update
   </select>
 
+  <select id="findOwnedDirectoryByIdForUpdate" resultMap="BaseResultMap">
+    select <include refid="Base_Column_List" />
+    from x_user_file
+    where id = #{id}
+      and user_id = #{userId}
+      and status = ${@group.xuxiake.common.util.NetdiskConstant@FILE_STATUS_OF_NORMAL}
+      and is_dir = ${@group.xuxiake.common.util.NetdiskConstant@FILE_IS_DIR}
+    for update
+  </select>
+
   <!--根据fileKey查找文件（用于文件还原）-->
   <select id="findFileBySaveNameForReback" resultMap="BaseResultMap">
     select

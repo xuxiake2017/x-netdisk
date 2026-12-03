@@ -4,6 +4,7 @@ import com.drew.imaging.ImageProcessingException;
 import group.xuxiake.common.entity.MP3Info;
 import group.xuxiake.common.entity.*;
 import group.xuxiake.common.entity.param.FileUploadParamByMD5;
+import group.xuxiake.common.entity.param.BatchMoveImageParam;
 import group.xuxiake.common.entity.show.FileShowMedia;
 import group.xuxiake.common.entity.show.TextPreviewInfo;
 import group.xuxiake.common.mapper.*;
@@ -50,6 +51,7 @@ import java.util.*;
 @Service("fileService")
 public class FileServiceImpl implements FileService {
 	private static final int MAX_BATCH_DELETE_SIZE = 100;
+	private static final int MAX_BATCH_MOVE_SIZE = 100;
 
 	@Resource
 	private UserService userService;
@@ -728,7 +730,7 @@ public class FileServiceImpl implements FileService {
 			result.setMsg("单次最多删除" + MAX_BATCH_DELETE_SIZE + "个文件");
 			return result;
 		}
-		List<String> normalizedKeys = normalizeBatchDeleteKeys(fileKeys);
+		List<String> normalizedKeys = normalizeBatchKeys(fileKeys);
 		if (normalizedKeys == null) {
 			return paramError();
 		}
@@ -756,7 +758,7 @@ public class FileServiceImpl implements FileService {
 		return result;
 	}
 
-	private List<String> normalizeBatchDeleteKeys(List<String> fileKeys) {
+	private List<String> normalizeBatchKeys(List<String> fileKeys) {
 		if (fileKeys == null || fileKeys.isEmpty()) {
 			return null;
 		}
@@ -768,7 +770,94 @@ public class FileServiceImpl implements FileService {
 			}
 			normalizedKeys.add(normalizedKey);
 		}
-		return new ArrayList<>(normalizedKeys);
+		List<String> result = new ArrayList<>(normalizedKeys);
+		Collections.sort(result);
+		return result;
+	}
+
+	@Transactional
+	@Override
+	public Result batchMoveImages(BatchMoveImageParam param) {
+		if (param == null || (param.getTargetParentId() == null) == StringUtils.isBlank(param.getNewAlbumName())) {
+			return paramError();
+		}
+		List<String> fileKeys = param.getFileKeys();
+		if (fileKeys != null && fileKeys.size() > MAX_BATCH_MOVE_SIZE) {
+			return requestError("单次最多添加" + MAX_BATCH_MOVE_SIZE + "张照片");
+		}
+		List<String> normalizedKeys = normalizeBatchKeys(fileKeys);
+		if (normalizedKeys == null) {
+			return paramError();
+		}
+
+		User principal = (User) SecurityUtils.getSubject().getPrincipal();
+		if (principal == null) {
+			return forbidden();
+		}
+		List<UserFile> images = new ArrayList<>(normalizedKeys.size());
+		for (String fileKey : normalizedKeys) {
+			UserFile image = userFileMapper.findOwnedFileByKeyForUpdate(fileKey, principal.getId());
+			if (image == null) {
+				return forbidden();
+			}
+			FileOrigin origin = fileOriginMapper.findByUserFileId(image.getId());
+			if (!Objects.equals(image.getIsDir(), NetdiskConstant.FILE_IS_NOT_DIR)
+					|| origin == null
+					|| !Objects.equals(origin.getFileType(), NetdiskConstant.FILE_TYPE_OF_PIC)) {
+				return requestError("只能添加图片到相册");
+			}
+			images.add(image);
+		}
+
+		Integer targetParentId = param.getTargetParentId();
+		boolean albumCreated = false;
+		if (targetParentId == null) {
+			UserFile album = new UserFile();
+			album.setParentId(-1);
+			album.setFileName(StringUtils.trim(param.getNewAlbumName()));
+			Result createResult = mkDir(album);
+			if (!Objects.equals(createResult.getCode(), NetdiskErrMsgConstant.REQUEST_SUCCESS)) {
+				return createResult;
+			}
+			targetParentId = album.getId();
+			albumCreated = true;
+		} else if (userFileMapper.findOwnedDirectoryByIdForUpdate(targetParentId, principal.getId()) == null) {
+			return forbidden();
+		}
+
+		int movedCount = 0;
+		int skippedCount = 0;
+		Set<Integer> sourceParentIds = new LinkedHashSet<>();
+		for (UserFile image : images) {
+			if (Objects.equals(image.getParentId(), targetParentId)) {
+				skippedCount++;
+				continue;
+			}
+			sourceParentIds.add(image.getParentId());
+			UserFile update = new UserFile();
+			update.setId(image.getId());
+			update.setParentId(targetParentId);
+			update.setUpdateTime(new Date());
+			if (userFileMapper.updateByPrimaryKeySelective(update) != 1) {
+				throw new IllegalStateException("批量添加照片到相册失败");
+			}
+			movedCount++;
+		}
+
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("targetParentId", targetParentId);
+		data.put("movedCount", movedCount);
+		data.put("skippedCount", skippedCount);
+		data.put("albumCreated", albumCreated);
+		data.put("sourceParentIds", new ArrayList<>(sourceParentIds));
+		return new Result(data);
+	}
+
+	private Result requestError(String message) {
+		Result result = new Result();
+		result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
+		result.setMsg(message);
+		return result;
 	}
 
 	private Result deleteLockedFiles(User user, List<UserFile> userFiles) {

@@ -13,6 +13,7 @@ import group.xuxiake.common.entity.UserFile;
 import group.xuxiake.common.entity.User;
 import group.xuxiake.common.entity.FileRecycle;
 import group.xuxiake.common.entity.param.UserAppRegisteParam;
+import group.xuxiake.common.entity.param.BatchMoveImageParam;
 import group.xuxiake.common.entity.param.UserProfileUpdateParam;
 import group.xuxiake.common.entity.show.FileShowMedia;
 import group.xuxiake.common.entity.show.AlbumShow;
@@ -78,6 +79,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -332,6 +334,107 @@ class XNetdiskWebApplicationTests {
         userFile.setKey(key);
         userFile.setIsDir(NetdiskConstant.FILE_IS_NOT_DIR);
         return userFile;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldBatchMoveImagesFromDifferentFoldersAndSkipTargetAlbumFiles() {
+        FileServiceImpl service = new FileServiceImpl();
+        UserFileMapper userFileMapper = mock(UserFileMapper.class);
+        FileOriginMapper fileOriginMapper = mock(FileOriginMapper.class);
+        ReflectionTestUtils.setField(service, "userFileMapper", userFileMapper);
+        ReflectionTestUtils.setField(service, "fileOriginMapper", fileOriginMapper);
+
+        UserFile first = normalFile(11, 7, "first-key");
+        first.setParentId(10);
+        UserFile second = normalFile(12, 7, "second-key");
+        second.setParentId(20);
+        UserFile targetAlbum = directory(20, -1, "目标相册");
+        targetAlbum.setUserId(7);
+        targetAlbum.setIsDir(NetdiskConstant.FILE_IS_DIR);
+        FileOrigin firstOrigin = new FileOrigin();
+        firstOrigin.setFileType(NetdiskConstant.FILE_TYPE_OF_PIC);
+        FileOrigin secondOrigin = new FileOrigin();
+        secondOrigin.setFileType(NetdiskConstant.FILE_TYPE_OF_PIC);
+
+        when(userFileMapper.findOwnedFileByKeyForUpdate("first-key", 7)).thenReturn(first);
+        when(userFileMapper.findOwnedFileByKeyForUpdate("second-key", 7)).thenReturn(second);
+        when(userFileMapper.findOwnedDirectoryByIdForUpdate(20, 7)).thenReturn(targetAlbum);
+        when(fileOriginMapper.findByUserFileId(11)).thenReturn(firstOrigin);
+        when(fileOriginMapper.findByUserFileId(12)).thenReturn(secondOrigin);
+        when(userFileMapper.updateByPrimaryKeySelective(any(UserFile.class))).thenReturn(1);
+
+        BatchMoveImageParam param = new BatchMoveImageParam();
+        param.setFileKeys(Arrays.asList("first-key", "second-key", "first-key"));
+        param.setTargetParentId(20);
+        User principal = new User();
+        principal.setId(7);
+        Subject subject = mock(Subject.class);
+        when(subject.getPrincipal()).thenReturn(principal);
+
+        ThreadContext.bind(subject);
+        try {
+            Result result = service.batchMoveImages(param);
+            Map<String, Object> data = (Map<String, Object>) result.getData();
+
+            assertEquals(NetdiskErrMsgConstant.REQUEST_SUCCESS, result.getCode());
+            assertEquals(1, data.get("movedCount"));
+            assertEquals(1, data.get("skippedCount"));
+            assertEquals(Arrays.asList(10), data.get("sourceParentIds"));
+            verify(userFileMapper).updateByPrimaryKeySelective(argThat(file ->
+                    Integer.valueOf(11).equals(file.getId())
+                            && Integer.valueOf(20).equals(file.getParentId())));
+            verify(userFileMapper, times(1)).updateByPrimaryKeySelective(any(UserFile.class));
+        } finally {
+            ThreadContext.unbindSubject();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldCreateAlbumAndMoveImagesInTheSameBatchOperation() {
+        FileServiceImpl service = new FileServiceImpl();
+        UserFileMapper userFileMapper = mock(UserFileMapper.class);
+        FileOriginMapper fileOriginMapper = mock(FileOriginMapper.class);
+        ReflectionTestUtils.setField(service, "userFileMapper", userFileMapper);
+        ReflectionTestUtils.setField(service, "fileOriginMapper", fileOriginMapper);
+
+        UserFile image = normalFile(11, 7, "image-key");
+        image.setParentId(10);
+        FileOrigin origin = new FileOrigin();
+        origin.setFileType(NetdiskConstant.FILE_TYPE_OF_PIC);
+        when(userFileMapper.findOwnedFileByKeyForUpdate("image-key", 7)).thenReturn(image);
+        when(fileOriginMapper.findByUserFileId(11)).thenReturn(origin);
+        when(userFileMapper.insertSelective(any(UserFile.class))).thenAnswer(invocation -> {
+            UserFile album = invocation.getArgument(0);
+            album.setId(30);
+            return 1;
+        });
+        when(userFileMapper.updateByPrimaryKeySelective(any(UserFile.class))).thenReturn(1);
+
+        BatchMoveImageParam param = new BatchMoveImageParam();
+        param.setFileKeys(Arrays.asList("image-key"));
+        param.setNewAlbumName("新相册");
+        User principal = new User();
+        principal.setId(7);
+        Subject subject = mock(Subject.class);
+        when(subject.getPrincipal()).thenReturn(principal);
+
+        ThreadContext.bind(subject);
+        try {
+            Result result = service.batchMoveImages(param);
+            Map<String, Object> data = (Map<String, Object>) result.getData();
+
+            assertEquals(NetdiskErrMsgConstant.REQUEST_SUCCESS, result.getCode());
+            assertEquals(30, data.get("targetParentId"));
+            assertEquals(true, data.get("albumCreated"));
+            assertEquals(1, data.get("movedCount"));
+            verify(userFileMapper).updateByPrimaryKeySelective(argThat(file ->
+                    Integer.valueOf(11).equals(file.getId())
+                            && Integer.valueOf(30).equals(file.getParentId())));
+        } finally {
+            ThreadContext.unbindSubject();
+        }
     }
 
     @Test
