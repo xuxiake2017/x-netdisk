@@ -903,6 +903,20 @@ class XNetdiskWebApplicationTests {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void shouldLimitVideoThumbnailLongestEdgeTo400Pixels() {
+        List<String> command = (List<String>) ReflectionTestUtils.invokeMethod(ConvertVideoUtil.class,
+                "buildVideoThumbnailCommand", "source.mp4", "thumbnail.jpg", 5000L);
+
+        assertTrue(command.stream().anyMatch(option -> option.contains("min(400,iw)")
+                && option.contains("min(400,ih)")
+                && option.contains("force_original_aspect_ratio=decrease")
+                && option.contains("force_divisible_by=2")));
+        assertTrue(command.contains("-q:v"));
+        assertTrue(command.contains("4"));
+    }
+
+    @Test
     void shouldConsumeRemainingFastDfsDownloadContentWhenCallbackReturnsEarly() throws Exception {
         FastFileStorageClient storageClient = mock(FastFileStorageClient.class);
         FastDFSClientWrapper wrapper = new FastDFSClientWrapper();

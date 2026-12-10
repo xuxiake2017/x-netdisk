@@ -296,7 +296,10 @@ public class ConvertVideoUtil {
 	 * @param duration
 	 */
 	public static void thumbnail(String videoPath, String thumbnailPath, Long duration){
+		executeCommand(buildVideoThumbnailCommand(videoPath, thumbnailPath, duration), "视频缩略图生成");
+	}
 
+	static List<String> buildVideoThumbnailCommand(String videoPath, String thumbnailPath, Long duration) {
 		List<String> command = new ArrayList<>();
 		if(isLinux()){
 			command.add(FFMPEG_PATH_OF_LINUX);
@@ -311,15 +314,18 @@ public class ConvertVideoUtil {
 		}
 		command.add("-i");
 		command.add(videoPath);
+		command.add("-vf");
+		command.add("scale=w='min(400,iw)':h='min(400,ih)':force_original_aspect_ratio=decrease:"
+				+ "force_divisible_by=2");
 		command.add("-f");
 		command.add("image2");
 		command.add("-y");
 		command.add("-frames:v");
 		command.add("1");
+		command.add("-q:v");
+		command.add("4");
 		command.add(thumbnailPath);
-
-		executeCommand(command, "视频缩略图生成");
-
+		return command;
 	}
 }
 
