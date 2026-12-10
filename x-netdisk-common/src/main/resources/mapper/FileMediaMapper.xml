@@ -13,14 +13,14 @@
     <result column="thumbnail_url" property="thumbnailUrl" jdbcType="VARCHAR" />
     <result column="music_poster" property="musicPoster" jdbcType="VARCHAR" />
     <result column="music_artist" property="musicArtist" jdbcType="VARCHAR" />
-    <result column="reserve_column_1" property="reserveColumn1" jdbcType="VARCHAR" />
+    <result column="gps_location" property="gpsLocation" jdbcType="VARCHAR" />
     <result column="reserve_column_2" property="reserveColumn2" jdbcType="VARCHAR" />
     <result column="reserve_column_3" property="reserveColumn3" jdbcType="VARCHAR" />
     <result column="reserve_column_4" property="reserveColumn4" jdbcType="VARCHAR" />
   </resultMap>
   <sql id="Base_Column_List" >
     id, origin_id, shoot_time, img_width, img_height, video_width, video_height, video_duration, 
-    thumbnail_url, music_poster, music_artist, reserve_column_1, reserve_column_2, reserve_column_3, 
+    thumbnail_url, music_poster, music_artist, gps_location, reserve_column_2, reserve_column_3,
     reserve_column_4
   </sql>
   <select id="selectByPrimaryKey" resultMap="BaseResultMap" parameterType="java.lang.Integer" >
@@ -37,13 +37,13 @@
     insert into x_file_media (id, origin_id, shoot_time, 
       img_width, img_height, video_width, 
       video_height, video_duration, thumbnail_url, 
-      music_poster, music_artist, reserve_column_1, 
+      music_poster, music_artist, gps_location,
       reserve_column_2, reserve_column_3, reserve_column_4
       )
     values (#{id,jdbcType=INTEGER}, #{originId,jdbcType=INTEGER}, #{shootTime,jdbcType=TIMESTAMP}, 
       #{imgWidth,jdbcType=INTEGER}, #{imgHeight,jdbcType=INTEGER}, #{videoWidth,jdbcType=INTEGER}, 
       #{videoHeight,jdbcType=INTEGER}, #{videoDuration,jdbcType=INTEGER}, #{thumbnailUrl,jdbcType=VARCHAR}, 
-      #{musicPoster,jdbcType=VARCHAR}, #{musicArtist,jdbcType=VARCHAR}, #{reserveColumn1,jdbcType=VARCHAR}, 
+      #{musicPoster,jdbcType=VARCHAR}, #{musicArtist,jdbcType=VARCHAR}, #{gpsLocation,jdbcType=VARCHAR},
       #{reserveColumn2,jdbcType=VARCHAR}, #{reserveColumn3,jdbcType=VARCHAR}, #{reserveColumn4,jdbcType=VARCHAR}
       )
   </insert>
@@ -83,8 +83,8 @@
       <if test="musicArtist != null" >
         music_artist,
       </if>
-      <if test="reserveColumn1 != null" >
-        reserve_column_1,
+      <if test="gpsLocation != null" >
+        gps_location,
       </if>
       <if test="reserveColumn2 != null" >
         reserve_column_2,
@@ -130,8 +130,8 @@
       <if test="musicArtist != null" >
         #{musicArtist,jdbcType=VARCHAR},
       </if>
-      <if test="reserveColumn1 != null" >
-        #{reserveColumn1,jdbcType=VARCHAR},
+      <if test="gpsLocation != null" >
+        #{gpsLocation,jdbcType=VARCHAR},
       </if>
       <if test="reserveColumn2 != null" >
         #{reserveColumn2,jdbcType=VARCHAR},
@@ -177,8 +177,8 @@
       <if test="musicArtist != null" >
         music_artist = #{musicArtist,jdbcType=VARCHAR},
       </if>
-      <if test="reserveColumn1 != null" >
-        reserve_column_1 = #{reserveColumn1,jdbcType=VARCHAR},
+      <if test="gpsLocation != null" >
+        gps_location = #{gpsLocation,jdbcType=VARCHAR},
       </if>
       <if test="reserveColumn2 != null" >
         reserve_column_2 = #{reserveColumn2,jdbcType=VARCHAR},
@@ -204,7 +204,7 @@
       thumbnail_url = #{thumbnailUrl,jdbcType=VARCHAR},
       music_poster = #{musicPoster,jdbcType=VARCHAR},
       music_artist = #{musicArtist,jdbcType=VARCHAR},
-      reserve_column_1 = #{reserveColumn1,jdbcType=VARCHAR},
+      gps_location = #{gpsLocation,jdbcType=VARCHAR},
       reserve_column_2 = #{reserveColumn2,jdbcType=VARCHAR},
       reserve_column_3 = #{reserveColumn3,jdbcType=VARCHAR},
       reserve_column_4 = #{reserveColumn4,jdbcType=VARCHAR}
@@ -233,6 +233,7 @@
       <result column="thumbnail_url" property="thumbnailUrl" jdbcType="VARCHAR" />
       <result column="music_poster" property="musicPoster" jdbcType="VARCHAR" />
       <result column="music_artist" property="musicArtist" jdbcType="VARCHAR" />
+      <result column="gps_location" property="gpsLocation" jdbcType="VARCHAR" />
     </association>
     <association property="fileOrigin" javaType="group.xuxiake.common.entity.FileOrigin">
       <result column="preview_url" property="previewUrl" jdbcType="VARCHAR" />
@@ -256,6 +257,7 @@
       file_media.thumbnail_url,
       file_media.music_poster,
       file_media.music_artist,
+      file_media.gps_location,
       file_origin.preview_url,
       file_origin.file_real_name,
       file_origin.file_ext_name,

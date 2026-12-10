@@ -4,6 +4,7 @@ import com.github.pagehelper.PageInfo;
 import com.github.tobato.fastdfs.domain.proto.storage.DownloadCallback;
 import com.github.tobato.fastdfs.domain.fdfs.StorePath;
 import com.github.tobato.fastdfs.service.FastFileStorageClient;
+import com.drew.lang.GeoLocation;
 import group.xuxiake.common.entity.FileMedia;
 import group.xuxiake.common.entity.FileOrigin;
 import group.xuxiake.common.entity.FileShare;
@@ -496,6 +497,26 @@ class XNetdiskWebApplicationTests {
         assertFalse(thumbnail.getColorModel().hasAlpha());
     }
 
+    @Test
+    void shouldPreferExifDateTimeOriginalAsShootTime() {
+        Date dateTimeOriginal = new Date(1000L);
+        Date dateTime = new Date(2000L);
+        Date fileModifiedTime = new Date(3000L);
+
+        Date shootTime = ReflectionTestUtils.invokeMethod(ImageUtil.class, "selectShootTime",
+                dateTimeOriginal, dateTime, fileModifiedTime, 4000L);
+
+        assertEquals(dateTimeOriginal, shootTime);
+    }
+
+    @Test
+    void shouldFormatGpsCoordinatesForStorage() {
+        String location = ReflectionTestUtils.invokeMethod(ImageUtil.class, "formatGpsLocation",
+                new GeoLocation(39.9042D, 116.4074D));
+
+        assertEquals("39.904200,116.407400", location);
+    }
+
     private void assertFileType(int expectedType, String... extensions) {
         for (String extension : extensions) {
             assertEquals(expectedType, FileUtil.getFileType(extension), extension);
@@ -827,6 +848,18 @@ class XNetdiskWebApplicationTests {
         assertEquals(1080, fileMedia.getVideoHeight());
         assertEquals(12345, fileMedia.getVideoDuration());
         assertEquals(Date.from(java.time.Instant.parse("2026-11-30T03:34:12Z")), fileMedia.getShootTime());
+    }
+
+    @Test
+    void shouldParseVideoIso6709Location() {
+        FileMedia fileMedia = new FileMedia();
+
+        ReflectionTestUtils.invokeMethod(ConvertVideoUtil.class, "applyVideoInfo",
+                "width=1920\nheight=1080\nduration=12.345000\n"
+                        + "TAG:com.apple.quicktime.location.ISO6709=+39.9042+116.4074+004.000/\n",
+                fileMedia, 1L);
+
+        assertEquals("39.904200,116.407400", fileMedia.getGpsLocation());
     }
 
     @Test

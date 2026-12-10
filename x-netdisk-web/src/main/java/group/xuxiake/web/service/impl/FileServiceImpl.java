@@ -549,6 +549,7 @@ public class FileServiceImpl implements FileService {
 				fileMedia.setShootTime((Date) imgInfo.get("shootTime"));
 				fileMedia.setImgHeight((Integer) imgInfo.get("imgHeight"));
 				fileMedia.setImgWidth((Integer) imgInfo.get("imgWidth"));
+				fileMedia.setGpsLocation((String) imgInfo.get("gpsLocation"));
 			} catch (Exception e) {
 				fileMedia.setShootTime(new Date(fallbackShootTime));
 				fileMedia.setImgHeight(1000);

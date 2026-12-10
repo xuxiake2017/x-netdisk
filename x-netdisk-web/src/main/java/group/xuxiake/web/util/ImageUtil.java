@@ -5,9 +5,12 @@ import com.drew.imaging.ImageProcessingException;
 import com.drew.imaging.png.PngChunkType;
 import com.drew.metadata.Directory;
 import com.drew.metadata.Metadata;
+import com.drew.lang.GeoLocation;
 import com.drew.metadata.bmp.BmpHeaderDirectory;
 import com.drew.metadata.exif.ExifDirectoryBase;
 import com.drew.metadata.exif.ExifIFD0Directory;
+import com.drew.metadata.exif.ExifSubIFDDirectory;
+import com.drew.metadata.exif.GpsDirectory;
 import com.drew.metadata.file.FileSystemDirectory;
 import com.drew.metadata.gif.GifHeaderDirectory;
 import com.drew.metadata.jpeg.JpegDirectory;
@@ -23,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public class ImageUtil {
@@ -101,6 +105,8 @@ public class ImageUtil {
 		Map<String, Object> map = new HashMap<>();
 		Date fileModifiedDate = null;
 		Date dateTime = null;
+		Date dateTimeOriginal = null;
+		String gpsLocation = null;
 		Integer imgWidth = null;
 		Integer imgHeight = null;
 
@@ -114,6 +120,13 @@ public class ImageUtil {
 			//获取图片的Exif拍摄时间
 			if (directory instanceof ExifIFD0Directory) {
 				dateTime = directory.getDate(ExifDirectoryBase.TAG_DATETIME);
+			}
+			// DateTimeOriginal 记录相机实际拍摄时间，优先级高于文件修改时间。
+			if (directory instanceof ExifSubIFDDirectory) {
+				dateTimeOriginal = directory.getDate(ExifDirectoryBase.TAG_DATETIME_ORIGINAL);
+			}
+			if (directory instanceof GpsDirectory) {
+				gpsLocation = formatGpsLocation(((GpsDirectory) directory).getGeoLocation());
 			}
 
 			//获取图片的长、宽
@@ -142,15 +155,42 @@ public class ImageUtil {
 				imgHeight = directory.getInteger(BmpHeaderDirectory.TAG_IMAGE_HEIGHT);
 			}
 		}
-		if (dateTime != null) {
-			map.put("shootTime", dateTime);
-		} else if (fileModifiedDate != null){
-			map.put("shootTime", fileModifiedDate);
-		} else {
-			map.put("shootTime", new Date(lastModifiedDate == null ? System.currentTimeMillis() : lastModifiedDate));
-		}
+		map.put("shootTime", selectShootTime(dateTimeOriginal, dateTime, fileModifiedDate, lastModifiedDate));
 		map.put("imgWidth", imgWidth);
 		map.put("imgHeight", imgHeight);
+		if (gpsLocation != null) {
+			map.put("gpsLocation", gpsLocation);
+		}
 		return map;
+	}
+
+	private static String formatGpsLocation(GeoLocation geoLocation) {
+		if (geoLocation == null) {
+			return null;
+		}
+		return formatGpsLocation(geoLocation.getLatitude(), geoLocation.getLongitude());
+	}
+
+	static String formatGpsLocation(double latitude, double longitude) {
+		if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
+				|| latitude < -90D || latitude > 90D
+				|| longitude < -180D || longitude > 180D) {
+			return null;
+		}
+		return String.format(Locale.ROOT, "%.6f,%.6f", latitude, longitude);
+	}
+
+	private static Date selectShootTime(Date dateTimeOriginal, Date dateTime,
+			Date fileModifiedDate, Long lastModifiedDate) {
+		if (dateTimeOriginal != null) {
+			return dateTimeOriginal;
+		}
+		if (dateTime != null) {
+			return dateTime;
+		}
+		if (fileModifiedDate != null) {
+			return fileModifiedDate;
+		}
+		return new Date(lastModifiedDate == null ? System.currentTimeMillis() : lastModifiedDate);
 	}
 }

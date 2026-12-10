@@ -26,7 +26,7 @@ public class FileMedia implements Serializable {
 
     private String musicArtist;
 
-    private String reserveColumn1;
+    private String gpsLocation;
 
     private String reserveColumn2;
 
@@ -122,12 +122,12 @@ public class FileMedia implements Serializable {
         this.musicArtist = musicArtist == null ? null : musicArtist.trim();
     }
 
-    public String getReserveColumn1() {
-        return reserveColumn1;
+    public String getGpsLocation() {
+        return gpsLocation;
     }
 
-    public void setReserveColumn1(String reserveColumn1) {
-        this.reserveColumn1 = reserveColumn1 == null ? null : reserveColumn1.trim();
+    public void setGpsLocation(String gpsLocation) {
+        this.gpsLocation = gpsLocation == null ? null : gpsLocation.trim();
     }
 
     public String getReserveColumn2() {

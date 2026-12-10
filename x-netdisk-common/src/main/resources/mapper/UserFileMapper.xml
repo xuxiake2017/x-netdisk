@@ -316,6 +316,7 @@
       <result column="thumbnail_url" property="thumbnailUrl" jdbcType="VARCHAR" />
       <result column="music_poster" property="musicPoster" jdbcType="VARCHAR" />
       <result column="music_artist" property="musicArtist" jdbcType="VARCHAR" />
+      <result column="gps_location" property="gpsLocation" jdbcType="VARCHAR" />
     </association>
     <association property="fileOrigin" javaType="group.xuxiake.common.entity.FileOrigin">
       <result column="preview_url" property="previewUrl" jdbcType="VARCHAR" />
@@ -337,6 +338,7 @@
       file_media.thumbnail_url,
       file_media.music_poster,
       file_media.music_artist,
+      file_media.gps_location,
       file_origin.preview_url,
       file_origin.file_path,
       file_origin.file_type

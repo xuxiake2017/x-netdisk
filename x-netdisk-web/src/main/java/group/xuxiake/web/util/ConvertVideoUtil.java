@@ -20,6 +20,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 用于视音频转码的工具类
@@ -37,6 +39,10 @@ public class ConvertVideoUtil {
 	private static String QT_FASTSTART_PATH_OF_WINDOWS = "D:\\tools\\ffmpeg\\bin\\qt-faststart";
 	private static final long PROCESS_TIMEOUT_MINUTES = 30;
 	static final int PROCESS_OUTPUT_MAX_CHARS = 64 * 1024;
+	private static final Pattern ISO_6709_LOCATION_PATTERN = Pattern.compile(
+			"^\\s*([+-]\\d{2}(?:\\.\\d+)?)([+-]\\d{3}(?:\\.\\d+)?)(?:[+-]\\d+(?:\\.\\d+)?)?/?\\s*$");
+	private static final Pattern DECIMAL_LOCATION_PATTERN = Pattern.compile(
+			"^\\s*([+-]?(?:\\d+(?:\\.\\d+)?)),\\s*([+-]?(?:\\d+(?:\\.\\d+)?))\\s*$");
 
 	private static String executeCommand(List<String> command, String operation) {
 		Process process = null;
@@ -94,8 +100,10 @@ public class ConvertVideoUtil {
 		command.add("-select_streams");
 		command.add("v:0");
 		command.add("-show_entries");
-		command.add("stream=width,height:stream_tags=creation_time,com.apple.quicktime.creationdate:"
-				+ "format=duration:format_tags=creation_time,com.apple.quicktime.creationdate");
+		String metadataTags = "creation_time,com.apple.quicktime.creationdate,location,location-eng,"
+				+ "com.apple.quicktime.location.ISO6709";
+		command.add("stream=width,height:stream_tags=" + metadataTags
+				+ ":format=duration:format_tags=" + metadataTags);
 		command.add("-of");
 		command.add("default=noprint_wrappers=1");
 		command.add(videoFile.getAbsolutePath());
@@ -108,6 +116,7 @@ public class ConvertVideoUtil {
 		Integer height = null;
 		Double durationSeconds = null;
 		Date shootTime = null;
+		String gpsLocation = null;
 		for (String line : output.split("\\R")) {
 			String[] item = line.trim().split("=", 2);
 			if (item.length != 2) {
@@ -129,6 +138,13 @@ public class ConvertVideoUtil {
 					shootTime = parseVideoDate(item[1]);
 				}
 				break;
+			case "tag:location":
+			case "tag:location-eng":
+			case "tag:com.apple.quicktime.location.iso6709":
+				if (gpsLocation == null) {
+					gpsLocation = parseVideoLocation(item[1]);
+				}
+				break;
 			default:
 				break;
 			}
@@ -142,6 +158,27 @@ public class ConvertVideoUtil {
 		// 与图片一致：元数据没有拍摄时间时，使用客户端传入的文件最后修改时间。
 		fileMedia.setShootTime(shootTime != null ? shootTime
 				: new Date(lastModifiedDate == null ? System.currentTimeMillis() : lastModifiedDate));
+		fileMedia.setGpsLocation(gpsLocation);
+	}
+
+	private static String parseVideoLocation(String value) {
+		String locationValue = StringUtils.trimToNull(value);
+		if (locationValue == null) {
+			return null;
+		}
+		Matcher matcher = ISO_6709_LOCATION_PATTERN.matcher(locationValue);
+		if (!matcher.matches()) {
+			matcher = DECIMAL_LOCATION_PATTERN.matcher(locationValue);
+			if (!matcher.matches()) {
+				return null;
+			}
+		}
+		try {
+			return ImageUtil.formatGpsLocation(
+					Double.parseDouble(matcher.group(1)), Double.parseDouble(matcher.group(2)));
+		} catch (NumberFormatException e) {
+			return null;
+		}
 	}
 
 	private static Date parseVideoDate(String value) {
