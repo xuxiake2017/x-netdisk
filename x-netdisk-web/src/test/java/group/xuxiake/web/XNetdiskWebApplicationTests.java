@@ -38,6 +38,7 @@ import group.xuxiake.web.util.ConvertVideoUtil;
 import group.xuxiake.web.util.EmailAddressUtil;
 import group.xuxiake.web.util.FastDFSClientWrapper;
 import group.xuxiake.web.util.FileDownloadUtil;
+import group.xuxiake.web.util.ImageUtil;
 import group.xuxiake.web.util.PasswordEncoder;
 import group.xuxiake.web.aspect.SysLogRecord;
 import group.xuxiake.web.service.impl.UserServiceImpl;
@@ -56,7 +57,11 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.servlet.http.HttpServletRequest;
+import javax.imageio.ImageIO;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -463,6 +468,32 @@ class XNetdiskWebApplicationTests {
         assertFileType(NetdiskConstant.FILE_TYPE_OF_VIDEO,
                 "mov", "webm", "wmv", "mpg", "mpeg", "m4v", "3gp");
         assertEquals(NetdiskConstant.FILE_TYPE_OF_VIDEO, FileUtil.getFileType("MOV"));
+    }
+
+    @Test
+    void shouldCreateSeparateJpegPreviewAndThumbnail() throws Exception {
+        BufferedImage source = new BufferedImage(2400, 1200, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = source.createGraphics();
+        try {
+            graphics.setColor(new Color(255, 0, 0, 128));
+            graphics.fillRect(0, 0, source.getWidth(), source.getHeight());
+        } finally {
+            graphics.dispose();
+        }
+        ByteArrayOutputStream sourceOutput = new ByteArrayOutputStream();
+        ImageIO.write(source, "png", sourceOutput);
+
+        ImageUtil.ImageVariants variants = ImageUtil.createJpegVariants(
+                new ByteArrayInputStream(sourceOutput.toByteArray()), 1920, 0.82D, 400, 0.78D);
+        BufferedImage preview = ImageIO.read(new ByteArrayInputStream(variants.getPreview()));
+        BufferedImage thumbnail = ImageIO.read(new ByteArrayInputStream(variants.getThumbnail()));
+
+        assertEquals(1920, preview.getWidth());
+        assertEquals(960, preview.getHeight());
+        assertEquals(400, thumbnail.getWidth());
+        assertEquals(200, thumbnail.getHeight());
+        assertFalse(preview.getColorModel().hasAlpha());
+        assertFalse(thumbnail.getColorModel().hasAlpha());
     }
 
     private void assertFileType(int expectedType, String... extensions) {

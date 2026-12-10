@@ -52,6 +52,10 @@ import java.util.*;
 public class FileServiceImpl implements FileService {
 	private static final int MAX_BATCH_DELETE_SIZE = 100;
 	private static final int MAX_BATCH_MOVE_SIZE = 100;
+	private static final int IMAGE_PREVIEW_MAX_SIZE = 1920;
+	private static final double IMAGE_PREVIEW_QUALITY = 0.82D;
+	private static final int IMAGE_THUMBNAIL_MAX_SIZE = 400;
+	private static final double IMAGE_THUMBNAIL_QUALITY = 0.78D;
 
 	@Resource
 	private UserService userService;
@@ -532,10 +536,12 @@ public class FileServiceImpl implements FileService {
 
 		//获得图片的信息（拍摄时间、宽、高）
 		if (fileOrigin.getFileType() == NetdiskConstant.FILE_TYPE_OF_PIC) {
+			long fallbackShootTime = lastModifiedDate == null
+					? fileOrigin.getCreateTime().getTime() : lastModifiedDate;
 			try {
 				Map<String, Object> imgInfo = fastDFSClientWrapper.downloadFile(filePath, inputStream -> {
 					try {
-						return ImageUtil.getImgInfo(inputStream, lastModifiedDate);
+						return ImageUtil.getImgInfo(inputStream, fallbackShootTime);
 					} catch (ImageProcessingException e) {
 						throw new IOException(e);
 					}
@@ -544,48 +550,33 @@ public class FileServiceImpl implements FileService {
 				fileMedia.setImgHeight((Integer) imgInfo.get("imgHeight"));
 				fileMedia.setImgWidth((Integer) imgInfo.get("imgWidth"));
 			} catch (Exception e) {
-				fileMedia.setShootTime(new Date(lastModifiedDate));
+				fileMedia.setShootTime(new Date(fallbackShootTime));
 				fileMedia.setImgHeight(1000);
 				fileMedia.setImgWidth(1000);
 			}
-			String previewUrl = filePath;
-			ByteArrayOutputStream byteArrayOutputStream = null;
-			ByteArrayInputStream inputStream = null;
-			try {
-				//如果图片大小超过100kb，对图片进行缩略，否则不缩略
-				if (fileOrigin.getFileSize() >= 100 * 1024) {
-					byte[] bytes = fastDFSClientWrapper.downloadFile(filePath, inputStreamFromStorage -> {
-						try (ByteArrayOutputStream thumbnailOutput = new ByteArrayOutputStream()) {
-							Thumbnails.of(inputStreamFromStorage).size(1000, 1000).outputQuality(0.5D)
-									.toOutputStream(thumbnailOutput);
-							return thumbnailOutput.toByteArray();
-						}
-					});
-					inputStream = new ByteArrayInputStream(bytes);
-					previewUrl = fastDFSClientWrapper.uploadFile(inputStream, bytes.length, fileOrigin.getFileExtName());
-					cleanupStorageOnRollback(previewUrl);
-				} else {
-					previewUrl = filePath;
+			boolean animatedGif = "gif".equals(fileOrigin.getFileExtName());
+			ImageUtil.ImageVariants variants = fastDFSClientWrapper.downloadFile(filePath,
+					inputStream -> ImageUtil.createJpegVariants(inputStream,
+							animatedGif ? 0 : IMAGE_PREVIEW_MAX_SIZE, IMAGE_PREVIEW_QUALITY,
+							IMAGE_THUMBNAIL_MAX_SIZE, IMAGE_THUMBNAIL_QUALITY));
+			String previewPath = filePath;
+			if (!animatedGif) {
+				try (ByteArrayInputStream previewInput = new ByteArrayInputStream(variants.getPreview())) {
+					previewPath = fastDFSClientWrapper.uploadFile(previewInput, variants.getPreview().length, "jpg");
 				}
-			} catch (Exception e) {
-				log.error(e.getMessage(), e);
-				previewUrl = filePath;
-			} finally {
-				try {
-					if (byteArrayOutputStream != null) {
-						byteArrayOutputStream.close();
-					}
-					if (inputStream != null) {
-						inputStream.close();
-					}
-				} catch (Exception e) {
-					log.error(e.getMessage(), e);
-				}
+				cleanupStorageOnRollback(previewPath);
 			}
-			previewUrl = fdfsNginxServer + "/" + previewUrl;
+			String thumbnailPath;
+			try (ByteArrayInputStream thumbnailInput = new ByteArrayInputStream(variants.getThumbnail())) {
+				thumbnailPath = fastDFSClientWrapper.uploadFile(thumbnailInput, variants.getThumbnail().length, "jpg");
+			}
+			cleanupStorageOnRollback(thumbnailPath);
+
+			String previewUrl = fdfsNginxServer + "/" + previewPath;
+			String thumbnailUrl = fdfsNginxServer + "/" + thumbnailPath;
 			fileOrigin.setPreviewUrl(previewUrl);
 			fileOriginMapper.updateByPrimaryKeySelective(fileOrigin);
-			fileMedia.setThumbnailUrl(previewUrl);
+			fileMedia.setThumbnailUrl(thumbnailUrl);
 		}
 		// 对于上传上来的视频，开辟线程进行转码，方便在线播放
 		if (fileOrigin.getFileType() == NetdiskConstant.FILE_TYPE_OF_VIDEO) {

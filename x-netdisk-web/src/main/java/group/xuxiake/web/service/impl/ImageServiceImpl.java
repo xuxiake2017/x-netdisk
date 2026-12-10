@@ -9,7 +9,6 @@ import group.xuxiake.common.entity.show.AlbumPathItem;
 import group.xuxiake.common.entity.show.AlbumShow;
 import group.xuxiake.common.entity.show.FileShowMedia;
 import group.xuxiake.common.mapper.UserFileMapper;
-import group.xuxiake.common.util.NetdiskConstant;
 import group.xuxiake.common.util.NetdiskErrMsgConstant;
 import group.xuxiake.web.configuration.AppConfiguration;
 import group.xuxiake.common.entity.Page;
@@ -191,9 +190,10 @@ public class ImageServiceImpl implements ImageService {
         if (media.getFileOrigin() == null) {
             return null;
         }
-        if (Objects.equals(media.getFileOrigin().getFileType(), NetdiskConstant.FILE_TYPE_OF_VIDEO)) {
-            return media.getFileMedia() == null ? null : media.getFileMedia().getThumbnailUrl();
+        if (media.getFileMedia() != null && media.getFileMedia().getThumbnailUrl() != null) {
+            return media.getFileMedia().getThumbnailUrl();
         }
+        // 兼容历史图片数据：旧版本的 previewUrl 同时承担缩略图用途。
         return media.getFileOrigin().getPreviewUrl();
     }
 

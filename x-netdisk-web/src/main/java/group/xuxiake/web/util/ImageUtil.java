@@ -12,7 +12,13 @@ import com.drew.metadata.file.FileSystemDirectory;
 import com.drew.metadata.gif.GifHeaderDirectory;
 import com.drew.metadata.jpeg.JpegDirectory;
 import com.drew.metadata.png.PngDirectory;
+import net.coobird.thumbnailator.Thumbnails;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Date;
@@ -20,6 +26,75 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class ImageUtil {
+
+	/**
+	 * 从原图生成列表缩略图和点击预览图。派生图统一使用 JPEG，透明区域以白色填充。
+	 */
+	public static ImageVariants createJpegVariants(InputStream inputStream,
+			int previewMaxSize, double previewQuality,
+			int thumbnailMaxSize, double thumbnailQuality) throws IOException {
+		BufferedImage source = ImageIO.read(inputStream);
+		if (source == null) {
+			throw new IOException("无法解析图片内容");
+		}
+		byte[] preview = previewMaxSize > 0
+				? createJpegVariant(source, previewMaxSize, previewQuality) : null;
+		byte[] thumbnail = createJpegVariant(source, thumbnailMaxSize, thumbnailQuality);
+		return new ImageVariants(preview, thumbnail);
+	}
+
+	private static byte[] createJpegVariant(BufferedImage source, int maxSize, double quality)
+			throws IOException {
+		if (maxSize <= 0 || quality <= 0D || quality > 1D) {
+			throw new IllegalArgumentException("图片派生参数不合法");
+		}
+		int sourceWidth = source.getWidth();
+		int sourceHeight = source.getHeight();
+		double scale = Math.min(1D, (double) maxSize / Math.max(sourceWidth, sourceHeight));
+		int targetWidth = Math.max(1, (int) Math.round(sourceWidth * scale));
+		int targetHeight = Math.max(1, (int) Math.round(sourceHeight * scale));
+
+		BufferedImage resized = Thumbnails.of(source)
+				.size(targetWidth, targetHeight)
+				.asBufferedImage();
+		BufferedImage rgbImage = new BufferedImage(resized.getWidth(), resized.getHeight(),
+				BufferedImage.TYPE_INT_RGB);
+		Graphics2D graphics = rgbImage.createGraphics();
+		try {
+			graphics.setColor(Color.WHITE);
+			graphics.fillRect(0, 0, rgbImage.getWidth(), rgbImage.getHeight());
+			graphics.drawImage(resized, 0, 0, null);
+		} finally {
+			graphics.dispose();
+		}
+
+		try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+			Thumbnails.of(rgbImage)
+					.scale(1D)
+					.outputFormat("jpg")
+					.outputQuality(quality)
+					.toOutputStream(outputStream);
+			return outputStream.toByteArray();
+		}
+	}
+
+	public static class ImageVariants {
+		private final byte[] preview;
+		private final byte[] thumbnail;
+
+		public ImageVariants(byte[] preview, byte[] thumbnail) {
+			this.preview = preview;
+			this.thumbnail = thumbnail;
+		}
+
+		public byte[] getPreview() {
+			return preview;
+		}
+
+		public byte[] getThumbnail() {
+			return thumbnail;
+		}
+	}
 
 	public static Map<String, Object> getImgInfo(InputStream is, Long lastModifiedDate) throws ImageProcessingException, IOException {
 
@@ -72,7 +147,7 @@ public class ImageUtil {
 		} else if (fileModifiedDate != null){
 			map.put("shootTime", fileModifiedDate);
 		} else {
-			map.put("shootTime", new Date(lastModifiedDate));
+			map.put("shootTime", new Date(lastModifiedDate == null ? System.currentTimeMillis() : lastModifiedDate));
 		}
 		map.put("imgWidth", imgWidth);
 		map.put("imgHeight", imgHeight);
