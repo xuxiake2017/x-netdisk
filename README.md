@@ -115,6 +115,7 @@ install.cmd
 | `SHARE_MAX_PASSWORD_ATTEMPTS` | `5` | 同一来源连续输入错误分享提取码的最大次数 |
 | `SHARE_PASSWORD_LOCK_TIME` | `600000` | 分享提取码错误次数超限后的锁定时间，单位毫秒 |
 | `SMS_SEND_INTERVAL` | `60000` | 同一手机号发送短信的最短间隔，单位毫秒 |
+| `SMS_MAX_VERIFY_ATTEMPTS` | `5` | 单个短信验证码允许的最大校验次数 |
 | `SMS_MNS_ENABLED` | `false` | 是否启动阿里云短信回执监听 |
 
 Web 服务不再内置 CORS 过滤器。浏览器端建议通过 Nginx 等反向代理将前端和 API 部署为同源地址；如果前后端使用不同域名，需要在网关或反向代理层配置 CORS。

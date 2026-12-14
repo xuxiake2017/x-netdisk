@@ -16,6 +16,7 @@ import group.xuxiake.common.entity.FileRecycle;
 import group.xuxiake.common.entity.param.UserAppRegisteParam;
 import group.xuxiake.common.entity.param.BatchMoveImageParam;
 import group.xuxiake.common.entity.param.UserProfileUpdateParam;
+import group.xuxiake.common.entity.wechat.LoginAndRegisterParam;
 import group.xuxiake.common.entity.show.FileShowMedia;
 import group.xuxiake.common.entity.show.AlbumShow;
 import group.xuxiake.common.entity.show.TextPreviewInfo;
@@ -844,6 +845,57 @@ class XNetdiskWebApplicationTests {
         assertEquals(104857600L, user.getTotalMemory());
         assertTrue(user.getNickName().matches("(快乐|阳光|可爱|聪明|勇敢|活泼|温柔|开心)"
                 + "(小熊|小兔|小鹿|星星|月亮|鲸鱼|海豚|小猫)\\d{4}"));
+    }
+
+    @Test
+    void shouldIssueCaptchaTicketBoundToPhone() {
+        WeChatServiceImpl service = new WeChatServiceImpl();
+        RedisUtils redisUtils = mock(RedisUtils.class);
+        AppConfiguration appConfiguration = new AppConfiguration();
+        appConfiguration.setCaptchaPrefix("CAPTCHA:");
+        appConfiguration.setCaptchaTimeout(300000L);
+        ReflectionTestUtils.setField(service, "redisUtils", redisUtils);
+        ReflectionTestUtils.setField(service, "appConfiguration", appConfiguration);
+
+        when(redisUtils.get("CAPTCHA:image-id")).thenReturn("Ab12");
+        when(redisUtils.compareAndDelete("CAPTCHA:image-id", "Ab12")).thenReturn(true);
+        when(redisUtils.set(argThat((String key) -> key.startsWith("MINIAPP_CAPTCHA_TICKET:")),
+                eq("13800138000"), eq(300000L))).thenReturn(true);
+
+        Result result = service.verifyCaptcha("image-id", "aB12", "13800138000");
+
+        assertTrue(result.getData() instanceof String);
+        assertFalse(((String) result.getData()).isEmpty());
+        verify(redisUtils).compareAndDelete("CAPTCHA:image-id", "Ab12");
+        verify(redisUtils).set(argThat((String key) -> key.startsWith("MINIAPP_CAPTCHA_TICKET:")),
+                eq("13800138000"), eq(300000L));
+    }
+
+    @Test
+    void shouldRejectSmsCodeIssuedForAnotherPhone() {
+        WeChatServiceImpl service = new WeChatServiceImpl();
+        RedisUtils redisUtils = mock(RedisUtils.class);
+        CustomConfiguration customConfiguration = new CustomConfiguration();
+        customConfiguration.setSmsMaxVerifyAttempts(5);
+        customConfiguration.setTemplateCode("SMS:");
+        customConfiguration.setVerifySmsExpire(300000);
+        ReflectionTestUtils.setField(service, "redisUtils", redisUtils);
+        ReflectionTestUtils.setField(service, "customConfiguration", customConfiguration);
+
+        LoginAndRegisterParam param = new LoginAndRegisterParam();
+        param.setCode("wx-code");
+        param.setPhone("13900139000");
+        param.setUuid("sms-id");
+        param.setSmsCaptcha("1234");
+        when(redisUtils.get("SMS:sms-id")).thenReturn("13800138000:1234");
+        when(redisUtils.incr("MINIAPP_SMS_ATTEMPTS:sms-id", 1L)).thenReturn(1L);
+
+        Result result = service.loginAndRegister(param);
+
+        assertEquals(NetdiskErrMsgConstant.REQUEST_ERROR, result.getCode());
+        assertEquals("短信验证码错误", result.getMsg());
+        verify(redisUtils).expire("MINIAPP_SMS_ATTEMPTS:sms-id", 300L);
+        verify(redisUtils, never()).compareAndDelete("SMS:sms-id", "13900139000:1234");
     }
 
     @Test

@@ -56,8 +56,8 @@ public class WeChatController {
      * @return
      */
     @RequestMapping(value = "/verifyCaptcha", method = RequestMethod.POST)
-    public Result verifyCaptcha (String uuid, String captcha) {
-        return this.weChatService.verifyCaptcha(uuid, captcha);
+    public Result verifyCaptcha (String uuid, String captcha, String phone) {
+        return this.weChatService.verifyCaptcha(uuid, captcha, phone);
     }
 
     /**

@@ -48,6 +48,8 @@ public class CustomConfiguration {
     private static Integer verifySmsExpire;
     @Value("${app.config.sms.sendInterval}")
     private Long smsSendInterval;
+    @Value("${app.config.sms.maxVerifyAttempts}")
+    private Integer smsMaxVerifyAttempts;
     private static String accessKeyId;
     private static String accessKeySecret;
     private static String signName;

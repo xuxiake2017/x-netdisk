@@ -35,7 +35,7 @@ public interface WeChatService {
      * @param captcha
      * @return
      */
-    Result verifyCaptcha(String uuid, String captcha);
+    Result verifyCaptcha(String uuid, String captcha, String phone);
 
     Result sendSMSCaptcha(WechatSendSMSCaptchaParam param);
 

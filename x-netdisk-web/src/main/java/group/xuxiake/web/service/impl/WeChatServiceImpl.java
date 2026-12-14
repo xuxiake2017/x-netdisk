@@ -53,6 +53,10 @@ import java.util.*;
 @Service("weChatService")
 public class WeChatServiceImpl implements WeChatService {
 
+    private static final String CAPTCHA_TICKET_PREFIX = "MINIAPP_CAPTCHA_TICKET:";
+    private static final String SMS_ATTEMPTS_PREFIX = "MINIAPP_SMS_ATTEMPTS:";
+    private static final String PHONE_PATTERN = "^1[3-9]\\d{9}$";
+
     @Resource
     private RestTemplate restTemplate;
     @Resource
@@ -92,17 +96,36 @@ public class WeChatServiceImpl implements WeChatService {
 
         WechatUserInfo wechatUserInfo = param.getWechatUserInfo();
         String code = param.getCode();
-        String phone = param.getPhone();
+        String phone = StringUtils.trim(param.getPhone());
         String uuid = param.getUuid();
-        String smsCaptcha = param.getSmsCaptcha();
-        if (StringUtils.isAnyEmpty(code, phone, uuid, smsCaptcha)) {
+        String smsCaptcha = StringUtils.trim(param.getSmsCaptcha());
+        if (StringUtils.isAnyEmpty(code, phone, uuid, smsCaptcha)
+                || !isValidPhone(phone) || !smsCaptcha.matches("^\\d{4}$")) {
             result.setCode(NetdiskErrMsgConstant.PARAM_IS_NULL);
             return result;
         }
-        String smsCaptchaFromRedis = (String) redisUtils.get(CustomConfiguration.getTemplateCode() + uuid);
-        if (StringUtils.isAnyEmpty(smsCaptchaFromRedis) || !smsCaptchaFromRedis.equals(smsCaptcha)) {
+        String smsCodeKey = smsCodeKey(uuid);
+        String smsAttemptsKey = smsAttemptsKey(uuid);
+        String smsCaptchaFromRedis = (String) redisUtils.get(smsCodeKey);
+        if (StringUtils.isEmpty(smsCaptchaFromRedis)) {
             result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
-            result.setMsg("短信验证码超时或错误");
+            result.setMsg("短信验证码已失效，请重新获取");
+            return result;
+        }
+        String submittedSmsCode = smsCodeValue(phone, smsCaptcha);
+        if (!smsCaptchaFromRedis.equals(submittedSmsCode)) {
+            long attempts = redisUtils.incr(smsAttemptsKey, 1L);
+            if (attempts == 1L) {
+                long ttl = Math.max(1L, CustomConfiguration.getVerifySmsExpire() / 1000L);
+                redisUtils.expire(smsAttemptsKey, ttl);
+            }
+            result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
+            if (attempts >= customConfiguration.getSmsMaxVerifyAttempts()) {
+                redisUtils.del(smsCodeKey);
+                result.setMsg("短信验证码错误次数过多，请重新获取");
+            } else {
+                result.setMsg("短信验证码错误");
+            }
             return result;
         }
 
@@ -112,6 +135,12 @@ public class WeChatServiceImpl implements WeChatService {
             result.setMsg(authCode2SessionRes.getErrmsg());
             return result;
         }
+        if (!redisUtils.compareAndDelete(smsCodeKey, submittedSmsCode)) {
+            result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
+            result.setMsg("短信验证码已失效，请重新获取");
+            return result;
+        }
+        redisUtils.del(smsAttemptsKey);
 
         String openid = authCode2SessionRes.getOpenid();
         User userByPhone = userService.findByPhone(phone);
@@ -140,7 +169,6 @@ public class WeChatServiceImpl implements WeChatService {
                     return result;
                 }
             }
-            redisUtils.del(CustomConfiguration.getTemplateCode() + uuid);
             result.setData(httpSession.getId());
             result.setMsg("登录成功！");
             return result;
@@ -164,7 +192,6 @@ public class WeChatServiceImpl implements WeChatService {
                     return result;
                 }
             }
-            redisUtils.del(CustomConfiguration.getTemplateCode() + uuid);
             result.setData(httpSession.getId());
             result.setMsg("登录成功！");
             return result;
@@ -189,7 +216,6 @@ public class WeChatServiceImpl implements WeChatService {
                     return result;
                 }
             }
-            redisUtils.del(CustomConfiguration.getTemplateCode() + uuid);
             result.setData(httpSession.getId());
             result.setMsg("登录成功！");
             return result;
@@ -216,7 +242,6 @@ public class WeChatServiceImpl implements WeChatService {
                     return result;
                 }
             }
-            redisUtils.del(CustomConfiguration.getTemplateCode() + uuid);
             result.setData(httpSession.getId());
             result.setMsg("登录成功！");
             return result;
@@ -321,18 +346,22 @@ public class WeChatServiceImpl implements WeChatService {
      * 验证验证码
      * @param uuid
      * @param captcha
+     * @param phone
      * @return
      */
     @Override
-    public Result verifyCaptcha(String uuid, String captcha) {
+    public Result verifyCaptcha(String uuid, String captcha, String phone) {
 
         Result result = new Result();
         result.setMsg("验证通过");
-        if (StringUtils.isAnyEmpty(uuid, captcha)) {
+        phone = StringUtils.trim(phone);
+        captcha = StringUtils.trim(captcha);
+        if (StringUtils.isAnyEmpty(uuid, captcha, phone) || !isValidPhone(phone)) {
             result.setCode(NetdiskErrMsgConstant.PARAM_IS_NULL);
             return result;
         }
-        String captchaFromRedis = (String) redisUtils.get(appConfiguration.getCaptchaPrefix() + uuid);
+        String captchaKey = appConfiguration.getCaptchaPrefix() + uuid;
+        String captchaFromRedis = (String) redisUtils.get(captchaKey);
         if (StringUtils.isAnyEmpty(captchaFromRedis)) {
             result.setCode(NetdiskErrMsgConstant.LOGIN_CAPTCHA_TIMEOUT);
             return result;
@@ -341,7 +370,17 @@ public class WeChatServiceImpl implements WeChatService {
             result.setCode(NetdiskErrMsgConstant.LOGIN_IMG_CODE_ERR);
             return result;
         }
-        redisUtils.del(appConfiguration.getCaptchaPrefix() + uuid);
+        if (!redisUtils.compareAndDelete(captchaKey, captchaFromRedis)) {
+            result.setCode(NetdiskErrMsgConstant.LOGIN_CAPTCHA_TIMEOUT);
+            return result;
+        }
+        String captchaTicket = UUID.randomUUID().toString();
+        if (!redisUtils.set(captchaTicketKey(captchaTicket), phone, appConfiguration.getCaptchaTimeout())) {
+            result.setCode(NetdiskErrMsgConstant.EXCEPTION);
+            result.setMsg("图形验证码状态保存失败，请重试");
+            return result;
+        }
+        result.setData(captchaTicket);
         return result;
     }
 
@@ -349,13 +388,16 @@ public class WeChatServiceImpl implements WeChatService {
     public Result sendSMSCaptcha(WechatSendSMSCaptchaParam param) {
 
         Result result = new Result();
+        String rateLimitKey = null;
+        String smsCodeKey = null;
         try {
-            if (StringUtils.isAnyEmpty(param.get_sign(), param.get_appid(), param.get_timestamp(), param.getPhone())) {
+            if (param == null || StringUtils.isAnyEmpty(param.get_sign(), param.get_appid(),
+                    param.get_timestamp(), param.getPhone(), param.getCaptchaTicket())) {
                 result.setCode(NetdiskErrMsgConstant.PARAM_IS_NULL);
                 return result;
             }
-            String phone = param.getPhone();
-			if (!phone.matches("^1\\d{10}$")) {
+            String phone = StringUtils.trim(param.getPhone());
+			if (!isValidPhone(phone)) {
 				return Result.paramIsNull(result);
 			}
             long current = new Date().getTime();
@@ -373,7 +415,14 @@ public class WeChatServiceImpl implements WeChatService {
                 result.setMsg("签名不一致");
                 return result;
             }
-			String rateLimitKey = "SMS_RATE:" + phone;
+
+            if (!redisUtils.compareAndDelete(captchaTicketKey(param.getCaptchaTicket()), phone)) {
+                result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
+                result.setMsg("图形验证码验证已失效，请重新验证");
+                return result;
+            }
+
+			rateLimitKey = "SMS_RATE:" + phone;
 			if (!redisUtils.setIfAbsent(rateLimitKey, Boolean.TRUE,
 					appConfiguration.getCustomConfiguration().getSmsSendInterval())) {
 				result.setCode(NetdiskErrMsgConstant.SEND_SMS_CODE_BUSINESS_LIMIT_CONTROL);
@@ -388,14 +437,20 @@ public class WeChatServiceImpl implements WeChatService {
             smsLog.setSendTime(new Date());
             smsLog.setCode(smsCode);
             smsLog.setMsgContent(smsConfiguration.getTemplateContent(CustomConfiguration.getTemplateCode()));
+            boolean sendSuccess = false;
             if (response != null) {
                 SendSmsVerifyCodeResponseBody body = response.getBody();
-                SendSmsVerifyCodeResponseBody.Model model = body.getModel();
-                smsLog.setBizId(model.getBizId());
-                smsLog.setErrCode(body.getCode());
-                smsLog.setErrMsg(body.getMessage());
-                if (body.getSuccess()) {
+                SendSmsVerifyCodeResponseBody.Model model = body == null ? null : body.getModel();
+                if (model != null) {
+                    smsLog.setBizId(model.getBizId());
+                }
+                if (body != null) {
+                    smsLog.setErrCode(body.getCode());
+                    smsLog.setErrMsg(body.getMessage());
+                }
+                if (body != null && Boolean.TRUE.equals(body.getSuccess())) {
                     smsLog.setSuccess(SmsLogSuccess.SUCCESS.getValue());
+                    sendSuccess = true;
                 } else {
                     smsLog.setSuccess(SmsLogSuccess.FAILED.getValue());
                 }
@@ -403,18 +458,57 @@ public class WeChatServiceImpl implements WeChatService {
                 smsLog.setSuccess(SmsLogSuccess.FAILED.getValue());
             }
             smsLog.setClientType(ClientType.UNSET.getValue());
+            try {
+                smsLogService.addLog(smsLog);
+            } catch (Exception logException) {
+                log.error("短信发送日志保存失败", logException);
+            }
+            if (!sendSuccess || StringUtils.isBlank(smsCode)) {
+                throw new IllegalStateException("短信服务未返回成功状态");
+            }
             String uuid = UUID.randomUUID().toString();
+            smsCodeKey = smsCodeKey(uuid);
+            if (!redisUtils.set(smsCodeKey, smsCodeValue(phone, smsCode),
+                    appConfiguration.getCustomConfiguration().getVerifySmsExpire().longValue())) {
+                throw new IllegalStateException("短信验证码写入 Redis 失败");
+            }
+            redisUtils.del(smsAttemptsKey(uuid));
             result.setData(uuid);
-            redisUtils.set(CustomConfiguration.getTemplateCode() + uuid, smsCode, appConfiguration.getCustomConfiguration().getVerifySmsExpire().longValue());
-            smsLogService.addLog(smsLog);
         } catch (Exception e) {
-            log.error(e.getMessage(), e);
+            if (rateLimitKey != null) {
+                if (smsCodeKey == null) {
+                    redisUtils.del(rateLimitKey);
+                } else {
+                    redisUtils.del(rateLimitKey, smsCodeKey);
+                }
+            }
+            log.error("小程序短信验证码发送失败", e);
             result.setCode(NetdiskErrMsgConstant.SEND_SMS_CODE_FAILED);
             result.setMsg(NetdiskErrMsgConstant.getErrMessage(NetdiskErrMsgConstant.SEND_SMS_CODE_FAILED));
             return result;
         }
         result.setMsg("验证码发送成功");
         return result;
+    }
+
+    private static boolean isValidPhone(String phone) {
+        return StringUtils.isNotBlank(phone) && phone.matches(PHONE_PATTERN);
+    }
+
+    private static String captchaTicketKey(String ticket) {
+        return CAPTCHA_TICKET_PREFIX + ticket;
+    }
+
+    private static String smsCodeKey(String uuid) {
+        return CustomConfiguration.getTemplateCode() + uuid;
+    }
+
+    private static String smsAttemptsKey(String uuid) {
+        return SMS_ATTEMPTS_PREFIX + uuid;
+    }
+
+    private static String smsCodeValue(String phone, String smsCode) {
+        return phone + ":" + smsCode;
     }
 
     /**
