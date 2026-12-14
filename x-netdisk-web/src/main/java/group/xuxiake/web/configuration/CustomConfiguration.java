@@ -23,6 +23,8 @@ public class CustomConfiguration {
     private Long avatarSizeMax;
     @Value("${app.config.textPreviewSizeMax}")
     private Long textPreviewSizeMax;
+    @Value("${server.servlet.context-path:}")
+    private String contextPath;
     private static String serverHost;
     @Value("${app.config.recycleDelayTime}")
     private Long recycleDelayTime;

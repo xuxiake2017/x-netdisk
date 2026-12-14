@@ -83,6 +83,7 @@ import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -829,18 +830,67 @@ class XNetdiskWebApplicationTests {
     }
 
     @Test
+    void shouldGenerateMatchingDefaultAvatarFromPublicServerHost() {
+        String[] nouns = {"小熊", "小兔", "小鹿", "星星", "月亮", "鲸鱼", "海豚", "小猫"};
+        String[] avatarFiles = {
+                "avatar_bear.jpg", "avatar_rabbit.jpg", "avatar_deer.jpg", "avatar_star.jpg",
+                "avatar_moon.jpg", "avatar_whale.jpg", "avatar_dolphin.jpg", "avatar_cat.jpg"
+        };
+
+        for (int sample = 0; sample < 100; sample++) {
+            NicknameGenerator.GeneratedProfile profile =
+                    NicknameGenerator.generateProfile("https://example.com/", "netdisk/");
+            boolean matched = false;
+            for (int index = 0; index < nouns.length; index++) {
+                if (profile.getNickname().contains(nouns[index])) {
+                    assertEquals("https://example.com/netdisk/assets/default-avatars/" + avatarFiles[index],
+                            profile.getAvatarUrl());
+                    matched = true;
+                    break;
+                }
+            }
+            assertTrue(matched);
+        }
+    }
+
+    @Test
+    void shouldPackageAllDefaultAvatarResources() {
+        String[] avatarFiles = {
+                "avatar_bear.jpg", "avatar_rabbit.jpg", "avatar_deer.jpg", "avatar_star.jpg",
+                "avatar_moon.jpg", "avatar_whale.jpg", "avatar_dolphin.jpg", "avatar_cat.jpg"
+        };
+
+        for (String avatarFile : avatarFiles) {
+            assertNotNull(getClass().getResource(
+                    "/static/assets/default-avatars/" + avatarFile));
+        }
+    }
+
+    @Test
+    void shouldNotDuplicateContextPathAlreadyIncludedInPublicServerHost() {
+        NicknameGenerator.GeneratedProfile profile =
+                NicknameGenerator.generateProfile("https://example.com/netdisk/", "/netdisk");
+
+        assertTrue(profile.getAvatarUrl().startsWith(
+                "https://example.com/netdisk/assets/default-avatars/avatar_"));
+    }
+
+    @Test
     void shouldCreateMiniAppUserWithoutWechatProfileAuthorization() {
         WeChatServiceImpl service = new WeChatServiceImpl();
         AppConfiguration appConfiguration = new AppConfiguration();
         CustomConfiguration customConfiguration = new CustomConfiguration();
         customConfiguration.setTotalMemory(104857600L);
+        customConfiguration.setContextPath("/netdisk");
+        customConfiguration.setServerHost("https://example.com/");
         appConfiguration.setCustomConfiguration(customConfiguration);
         ReflectionTestUtils.setField(service, "appConfiguration", appConfiguration);
 
         User user = ReflectionTestUtils.invokeMethod(service, "createMiniAppUser",
                 "13800138000", null);
 
-        assertNull(user.getAvatar());
+        assertTrue(user.getAvatar().startsWith(
+                "https://example.com/netdisk/assets/default-avatars/avatar_"));
         assertEquals(0, user.getSex());
         assertEquals(104857600L, user.getTotalMemory());
         assertTrue(user.getNickName().matches("(快乐|阳光|可爱|聪明|勇敢|活泼|温柔|开心)"

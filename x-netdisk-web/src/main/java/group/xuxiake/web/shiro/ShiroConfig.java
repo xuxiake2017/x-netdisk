@@ -135,6 +135,7 @@ public class ShiroConfig {
         filterChainDefinitionMap.put("/user/checkImgCode", "anon");
         filterChainDefinitionMap.put("/user/register", "anon");
         filterChainDefinitionMap.put("/user/registerApp", "anon");
+        filterChainDefinitionMap.put("/assets/**", "anon");
         filterChainDefinitionMap.put("/verify/**", "anon");
         filterChainDefinitionMap.put("/user/createImg/**", "anon");
         filterChainDefinitionMap.put("/user/getInfo", "ShiroLoginFilter");

@@ -254,6 +254,9 @@ public class WeChatServiceImpl implements WeChatService {
     }
 
     private User createMiniAppUser(String phone, WechatUserInfo wechatUserInfo) {
+        NicknameGenerator.GeneratedProfile generatedProfile =
+                NicknameGenerator.generateProfile(CustomConfiguration.getServerHost(),
+                        appConfiguration.getCustomConfiguration().getContextPath());
         User user = new User();
         user.setUsername(phone);
         user.setPassword(PasswordEncoder.encode(phone.substring(5, 11), phone));
@@ -266,9 +269,9 @@ public class WeChatServiceImpl implements WeChatService {
         user.setPhone(phone);
         user.setEmail(null);
         user.setUserStatus(NetdiskConstant.USER_STATUS_NORMAL);
-        user.setAvatar(null);
+        user.setAvatar(generatedProfile.getAvatarUrl());
         user.setNickName(wechatUserInfo == null || StringUtils.isBlank(wechatUserInfo.getNickName())
-                ? NicknameGenerator.generate() : wechatUserInfo.getNickName());
+                ? generatedProfile.getNickname() : wechatUserInfo.getNickName());
         return user;
     }
 

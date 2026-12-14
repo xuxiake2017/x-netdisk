@@ -447,7 +447,11 @@ public class UserServiceImpl implements UserService {
 		user.setTotalMemory(appConfiguration.getCustomConfiguration().getTotalMemory());
 		user.setUsedMemory(0L);
 		user.setUserStatus(NetdiskConstant.USER_STATUS_NORMAL);
-		user.setNickName(NicknameGenerator.generate());
+		NicknameGenerator.GeneratedProfile generatedProfile =
+				NicknameGenerator.generateProfile(CustomConfiguration.getServerHost(),
+						appConfiguration.getCustomConfiguration().getContextPath());
+		user.setNickName(generatedProfile.getNickname());
+		user.setAvatar(generatedProfile.getAvatarUrl());
 
 		user.setPassword(PasswordEncoder.encode(param.getPassword(), email));
 		try {
