@@ -147,11 +147,11 @@ public class WeChatServiceImpl implements WeChatService {
         WechatUser wechatUserByOpenid = wechatUserMapper.findByOpenid(openid);
         if (wechatUserByOpenid != null && userByPhone != null) { // 已注册，自动登录（该手机号在系统中有账号，该用户小程序登录过）
 
-            if (wechatUserMapper.findByUserId(userByPhone.getId()) != null) {
-                result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
-                result.setMsg("该手机号已注册！");
-                return result;
-            }
+//            if (wechatUserMapper.findByUserId(userByPhone.getId()) != null) {
+//                result.setCode(NetdiskErrMsgConstant.REQUEST_ERROR);
+//                result.setMsg("该手机号已注册！");
+//                return result;
+//            }
 
             wechatUserByOpenid.setUserId(userByPhone.getId());
             wechatUserMapper.updateByPrimaryKey(wechatUserByOpenid);
