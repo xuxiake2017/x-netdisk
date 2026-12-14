@@ -26,7 +26,6 @@ import group.xuxiake.web.service.UserService;
 import group.xuxiake.web.service.WeChatService;
 import group.xuxiake.web.shiro.AutoLoginToken;
 import group.xuxiake.web.shiro.LoginType;
-import group.xuxiake.web.util.FastDFSClientWrapper;
 import group.xuxiake.web.util.PasswordEncoder;
 import group.xuxiake.web.util.SmsSendUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -45,10 +44,8 @@ import javax.annotation.Resource;
 import javax.imageio.ImageIO;
 import javax.servlet.http.HttpSession;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.security.PrivateKey;
 import java.util.*;
 
@@ -60,8 +57,6 @@ public class WeChatServiceImpl implements WeChatService {
     private RestTemplate restTemplate;
     @Resource
     private CustomConfiguration customConfiguration;
-    @Resource
-    private FastDFSClientWrapper fastDFSClientWrapper;
     @Resource
     private WechatUserMapper wechatUserMapper;
     @Resource
@@ -90,12 +85,17 @@ public class WeChatServiceImpl implements WeChatService {
 
         Result result = new Result();
 
+        if (param == null) {
+            result.setCode(NetdiskErrMsgConstant.PARAM_IS_NULL);
+            return result;
+        }
+
         WechatUserInfo wechatUserInfo = param.getWechatUserInfo();
         String code = param.getCode();
         String phone = param.getPhone();
         String uuid = param.getUuid();
         String smsCaptcha = param.getSmsCaptcha();
-        if (wechatUserInfo == null || StringUtils.isAnyEmpty(code, phone, uuid, smsCaptcha)) {
+        if (StringUtils.isAnyEmpty(code, phone, uuid, smsCaptcha)) {
             result.setCode(NetdiskErrMsgConstant.PARAM_IS_NULL);
             return result;
         }
@@ -145,7 +145,7 @@ public class WeChatServiceImpl implements WeChatService {
             result.setMsg("登录成功！");
             return result;
         } else if (wechatUserByOpenid == null && userByPhone != null){ // 该手机号在系统中有账号，该用户在小程序未登录过
-            WechatUser wechatUser = new WechatUser(wechatUserInfo);
+            WechatUser wechatUser = createWechatUser(wechatUserInfo);
             wechatUser.setOpenid(authCode2SessionRes.getOpenid());
             wechatUser.setUserId(userByPhone.getId());
             wechatUserMapper.insertSelective(wechatUser);
@@ -169,33 +169,7 @@ public class WeChatServiceImpl implements WeChatService {
             result.setMsg("登录成功！");
             return result;
         } else if (wechatUserByOpenid != null && userByPhone == null){ // 该手机号在系统中没有账号，但该用户在小程序登录过
-            // 获取微信用户头像并上传到服务器
-            ResponseEntity<byte[]> entity = restTemplate.getForEntity(wechatUserInfo.getAvatarUrl(), byte[].class);
-            byte[] bytes = entity.getBody();
-            assert bytes != null;
-            String path = "";
-            try(InputStream is = new ByteArrayInputStream(bytes)) {
-                path = fastDFSClientWrapper.uploadFile(is, bytes.length, "jpg");
-            } catch (IOException e) {
-                log.error(e.getMessage(), e);
-                result.setCode(NetdiskErrMsgConstant.EXCEPTION);
-                result.setMsg("头像上传失败");
-                return result;
-            }
-
-            User user = new User();
-            user.setUsername(phone);
-            user.setPassword(PasswordEncoder.encode(phone.substring(5, 11), phone));
-            user.setSex(wechatUserInfo.getGender());
-            user.setRealName("");
-            user.setRegTime(new Date());
-            user.setTotalMemory(appConfiguration.getCustomConfiguration().getTotalMemory());
-            user.setUsedMemory(0L);
-            user.setPhone(phone);
-            user.setEmail(null);
-            user.setUserStatus(NetdiskConstant.USER_STATUS_NORMAL);
-            user.setAvatar(appConfiguration.getFdfsNginxServer() + "/" + path);
-            user.setNickName(wechatUserInfo.getNickName());
+            User user = createMiniAppUser(phone, wechatUserInfo);
             userMapper.insertSelective(user);
 
             wechatUserByOpenid.setUserId(user.getId());
@@ -220,36 +194,10 @@ public class WeChatServiceImpl implements WeChatService {
             result.setMsg("登录成功！");
             return result;
         } else { // 该手机号在系统中没有账号，且该用户未在小程序登录过
-            // 获取微信用户头像并上传到服务器
-            ResponseEntity<byte[]> entity = restTemplate.getForEntity(wechatUserInfo.getAvatarUrl(), byte[].class);
-            byte[] bytes = entity.getBody();
-            assert bytes != null;
-            String path = "";
-            try(InputStream is = new ByteArrayInputStream(bytes)) {
-                path = fastDFSClientWrapper.uploadFile(is, bytes.length, "jpg");
-            } catch (IOException e) {
-                log.error(e.getMessage(), e);
-                result.setCode(NetdiskErrMsgConstant.EXCEPTION);
-                result.setMsg("头像上传失败");
-                return result;
-            }
-
-            User user = new User();
-            user.setUsername(phone);
-            user.setPassword(PasswordEncoder.encode(phone.substring(5, 11), phone));
-            user.setSex(wechatUserInfo.getGender());
-            user.setRealName("");
-            user.setRegTime(new Date());
-            user.setTotalMemory(appConfiguration.getCustomConfiguration().getTotalMemory());
-            user.setUsedMemory(0L);
-            user.setPhone(phone);
-            user.setEmail(null);
-            user.setUserStatus(NetdiskConstant.USER_STATUS_NORMAL);
-            user.setAvatar(appConfiguration.getFdfsNginxServer() + "/" + path);
-            user.setNickName(wechatUserInfo.getNickName());
+            User user = createMiniAppUser(phone, wechatUserInfo);
             userMapper.insertSelective(user);
 
-            WechatUser wechatUser = new WechatUser(wechatUserInfo);
+            WechatUser wechatUser = createWechatUser(wechatUserInfo);
             wechatUser.setOpenid(authCode2SessionRes.getOpenid());
             wechatUser.setUserId(user.getId());
             wechatUserMapper.insertSelective(wechatUser);
@@ -274,6 +222,29 @@ public class WeChatServiceImpl implements WeChatService {
             return result;
         }
 
+    }
+
+    private WechatUser createWechatUser(WechatUserInfo wechatUserInfo) {
+        return wechatUserInfo == null ? new WechatUser() : new WechatUser(wechatUserInfo);
+    }
+
+    private User createMiniAppUser(String phone, WechatUserInfo wechatUserInfo) {
+        User user = new User();
+        user.setUsername(phone);
+        user.setPassword(PasswordEncoder.encode(phone.substring(5, 11), phone));
+        user.setSex(wechatUserInfo == null || wechatUserInfo.getGender() == null
+                ? 0 : wechatUserInfo.getGender());
+        user.setRealName("");
+        user.setRegTime(new Date());
+        user.setTotalMemory(appConfiguration.getCustomConfiguration().getTotalMemory());
+        user.setUsedMemory(0L);
+        user.setPhone(phone);
+        user.setEmail(null);
+        user.setUserStatus(NetdiskConstant.USER_STATUS_NORMAL);
+        user.setAvatar(null);
+        user.setNickName(wechatUserInfo == null || StringUtils.isBlank(wechatUserInfo.getNickName())
+                ? NicknameGenerator.generate() : wechatUserInfo.getNickName());
+        return user;
     }
 
     /**

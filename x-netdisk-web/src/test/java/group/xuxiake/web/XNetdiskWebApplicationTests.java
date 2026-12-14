@@ -43,6 +43,7 @@ import group.xuxiake.web.util.ImageUtil;
 import group.xuxiake.web.util.PasswordEncoder;
 import group.xuxiake.web.aspect.SysLogRecord;
 import group.xuxiake.web.service.impl.UserServiceImpl;
+import group.xuxiake.web.service.impl.WeChatServiceImpl;
 import group.xuxiake.web.service.impl.FileServiceImpl;
 import group.xuxiake.web.service.impl.ImageServiceImpl;
 import group.xuxiake.web.service.impl.ShareFileServiceImpl;
@@ -81,6 +82,7 @@ import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -822,6 +824,25 @@ class XNetdiskWebApplicationTests {
         String nickname = NicknameGenerator.generate();
 
         assertTrue(nickname.matches("(快乐|阳光|可爱|聪明|勇敢|活泼|温柔|开心)"
+                + "(小熊|小兔|小鹿|星星|月亮|鲸鱼|海豚|小猫)\\d{4}"));
+    }
+
+    @Test
+    void shouldCreateMiniAppUserWithoutWechatProfileAuthorization() {
+        WeChatServiceImpl service = new WeChatServiceImpl();
+        AppConfiguration appConfiguration = new AppConfiguration();
+        CustomConfiguration customConfiguration = new CustomConfiguration();
+        customConfiguration.setTotalMemory(104857600L);
+        appConfiguration.setCustomConfiguration(customConfiguration);
+        ReflectionTestUtils.setField(service, "appConfiguration", appConfiguration);
+
+        User user = ReflectionTestUtils.invokeMethod(service, "createMiniAppUser",
+                "13800138000", null);
+
+        assertNull(user.getAvatar());
+        assertEquals(0, user.getSex());
+        assertEquals(104857600L, user.getTotalMemory());
+        assertTrue(user.getNickName().matches("(快乐|阳光|可爱|聪明|勇敢|活泼|温柔|开心)"
                 + "(小熊|小兔|小鹿|星星|月亮|鲸鱼|海豚|小猫)\\d{4}"));
     }
 
