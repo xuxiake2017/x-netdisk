@@ -24,12 +24,17 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.DateTimeException;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 
 public class ImageUtil {
+
+	private static final TimeZone DEFAULT_EXIF_TIME_ZONE = TimeZone.getTimeZone("GMT+08:00");
 
 	/**
 	 * 从原图生成列表缩略图和点击预览图。派生图统一使用 JPEG，透明区域以白色填充。
@@ -111,19 +116,17 @@ public class ImageUtil {
 		Integer imgHeight = null;
 
 		Metadata metadata = ImageMetadataReader.readMetadata(is);
+		ExifSubIFDDirectory exifSubIFD = metadata.getFirstDirectoryOfType(ExifSubIFDDirectory.class);
+		ExifIFD0Directory exifIFD0 = metadata.getFirstDirectoryOfType(ExifIFD0Directory.class);
+		dateTimeOriginal = getExifDate(exifSubIFD, ExifDirectoryBase.TAG_DATETIME_ORIGINAL,
+				exifSubIFD, ExifDirectoryBase.TAG_TIME_ZONE_ORIGINAL);
+		dateTime = getExifDate(exifIFD0, ExifDirectoryBase.TAG_DATETIME,
+				exifSubIFD, ExifDirectoryBase.TAG_TIME_ZONE);
 		Iterable<Directory> directories = metadata.getDirectories();
 		for (Directory directory : directories) {
 			//获取图片最后修改时间
 			if (directory instanceof FileSystemDirectory) {
 				fileModifiedDate = directory.getDate(FileSystemDirectory.TAG_FILE_MODIFIED_DATE);
-			}
-			//获取图片的Exif拍摄时间
-			if (directory instanceof ExifIFD0Directory) {
-				dateTime = directory.getDate(ExifDirectoryBase.TAG_DATETIME);
-			}
-			// DateTimeOriginal 记录相机实际拍摄时间，优先级高于文件修改时间。
-			if (directory instanceof ExifSubIFDDirectory) {
-				dateTimeOriginal = directory.getDate(ExifDirectoryBase.TAG_DATETIME_ORIGINAL);
 			}
 			if (directory instanceof GpsDirectory) {
 				gpsLocation = formatGpsLocation(((GpsDirectory) directory).getGeoLocation());
@@ -162,6 +165,27 @@ public class ImageUtil {
 			map.put("gpsLocation", gpsLocation);
 		}
 		return map;
+	}
+
+	private static Date getExifDate(Directory dateDirectory, int dateTag,
+			ExifSubIFDDirectory offsetDirectory, int offsetTag) {
+		if (dateDirectory == null) {
+			return null;
+		}
+		String offset = offsetDirectory == null ? null : offsetDirectory.getString(offsetTag);
+		return dateDirectory.getDate(dateTag, parseExifTimeZone(offset));
+	}
+
+	private static TimeZone parseExifTimeZone(String offset) {
+		if (offset == null || offset.trim().isEmpty()) {
+			return (TimeZone) DEFAULT_EXIF_TIME_ZONE.clone();
+		}
+		try {
+			ZoneOffset zoneOffset = ZoneOffset.of(offset.trim());
+			return TimeZone.getTimeZone("GMT" + zoneOffset.getId());
+		} catch (DateTimeException ignored) {
+			return (TimeZone) DEFAULT_EXIF_TIME_ZONE.clone();
+		}
 	}
 
 	private static String formatGpsLocation(GeoLocation geoLocation) {

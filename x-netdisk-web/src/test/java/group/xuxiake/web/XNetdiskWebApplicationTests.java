@@ -5,6 +5,8 @@ import com.github.tobato.fastdfs.domain.proto.storage.DownloadCallback;
 import com.github.tobato.fastdfs.domain.fdfs.StorePath;
 import com.github.tobato.fastdfs.service.FastFileStorageClient;
 import com.drew.lang.GeoLocation;
+import com.drew.metadata.exif.ExifDirectoryBase;
+import com.drew.metadata.exif.ExifSubIFDDirectory;
 import group.xuxiake.common.entity.FileMedia;
 import group.xuxiake.common.entity.FileOrigin;
 import group.xuxiake.common.entity.FileShare;
@@ -77,6 +79,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -511,6 +514,37 @@ class XNetdiskWebApplicationTests {
                 dateTimeOriginal, dateTime, fileModifiedTime, 4000L);
 
         assertEquals(dateTimeOriginal, shootTime);
+    }
+
+    @Test
+    void shouldParseExifShootTimeWithItsUtcOffset() {
+        ExifSubIFDDirectory directory = new ExifSubIFDDirectory();
+        directory.setString(ExifDirectoryBase.TAG_DATETIME_ORIGINAL, "2026:12:13 18:03:03");
+        directory.setString(ExifDirectoryBase.TAG_TIME_ZONE_ORIGINAL, "+08:00");
+
+        Date shootTime = ReflectionTestUtils.invokeMethod(ImageUtil.class, "getExifDate",
+                directory, ExifDirectoryBase.TAG_DATETIME_ORIGINAL,
+                directory, ExifDirectoryBase.TAG_TIME_ZONE_ORIGINAL);
+        Calendar expected = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"));
+        expected.clear();
+        expected.set(2026, Calendar.DECEMBER, 13, 18, 3, 3);
+
+        assertEquals(expected.getTime(), shootTime);
+    }
+
+    @Test
+    void shouldUseFixedChinaOffsetWhenExifHasNoUtcOffset() {
+        ExifSubIFDDirectory directory = new ExifSubIFDDirectory();
+        directory.setString(ExifDirectoryBase.TAG_DATETIME_ORIGINAL, "2026:12:13 18:03:03");
+
+        Date shootTime = ReflectionTestUtils.invokeMethod(ImageUtil.class, "getExifDate",
+                directory, ExifDirectoryBase.TAG_DATETIME_ORIGINAL,
+                directory, ExifDirectoryBase.TAG_TIME_ZONE_ORIGINAL);
+        Calendar expected = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"));
+        expected.clear();
+        expected.set(2026, Calendar.DECEMBER, 13, 18, 3, 3);
+
+        assertEquals(expected.getTime(), shootTime);
     }
 
     @Test
