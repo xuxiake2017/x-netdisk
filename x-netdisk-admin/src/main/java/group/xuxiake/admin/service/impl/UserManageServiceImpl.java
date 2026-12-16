@@ -28,7 +28,7 @@ public class UserManageServiceImpl implements UserManageService {
     public Result getUserList(UserListQueryParams queryParams) {
         PageHelper.startPage(queryParams.getPageNum(), queryParams.getPageSize());
         List<User> list = userMapper.getUserList(queryParams);
-        list.forEach(user -> user.setNickName(EmojiParser.parseToUnicode(user.getNickName())));
+        list.forEach(user -> user.setNickName(decodeEmoji(user.getNickName())));
         PageInfo<User> pageInfo = new PageInfo<>(list);
         return new Result(pageInfo);
     }
@@ -37,8 +37,12 @@ public class UserManageServiceImpl implements UserManageService {
     public Result getWeChatUserList(WeChatUserListQueryParams queryParams) {
         PageHelper.startPage(queryParams.getPageNum(), queryParams.getPageSize());
         List<WechatUser> list = wechatUserMapper.getWeChatUserList(queryParams);
-        list.forEach(wechatUser -> wechatUser.setNickName(EmojiParser.parseToUnicode(wechatUser.getNickName())));
+        list.forEach(wechatUser -> wechatUser.setNickName(decodeEmoji(wechatUser.getNickName())));
         PageInfo<WechatUser> pageInfo = new PageInfo<>(list);
         return new Result(pageInfo);
+    }
+
+    private String decodeEmoji(String text) {
+        return text == null ? null : EmojiParser.parseToUnicode(text);
     }
 }
